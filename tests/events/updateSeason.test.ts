@@ -3,6 +3,7 @@ import { TableBookingConfig } from '../../src/Events/TableBookingConfig.js'
 import { Category } from '../../src/Charts/Category.js'
 import { UpdateSeasonParams } from '../../src/Seasons/UpdateSeasonParams.js'
 import { CreateSeasonParams } from '../../src/Seasons/CreateSeasonParams.js'
+import { PriceModifier } from '../../src/Events/PriceModifier.js'
 
 test('should update event key', async () => {
     const { client } = await TestUtils.createTestUserAndClient()
@@ -82,4 +83,21 @@ test('should update forSalePropagated flag', async () => {
 
     const retrievedSeason = await client.seasons.retrieve(season.key)
     expect(retrievedSeason.forSalePropagated).toBe(false)
+})
+
+test('it supports updating price modifiers', async () => {
+    const { client, user } = await TestUtils.createTestUserAndClient()
+    const chartKey = TestUtils.getChartKey()
+    await TestUtils.createTestChart(chartKey, user.secretKey)
+    const season = await client.seasons.create(chartKey, new CreateSeasonParams()
+        .priceModifiers([new PriceModifier('aisle', 'Aisle', '#00AAFF')])
+        .objectPriceModifiers({ 'A-1': 'aisle' }))
+
+    await client.seasons.update(season.key, new UpdateSeasonParams()
+        .withPriceModifiers([new PriceModifier('gold', 'Gold', '#FFD700')])
+        .withObjectPriceModifiers({ 'A-2': 'gold' }))
+
+    const retrievedSeason = await client.seasons.retrieve(season.key)
+    expect(retrievedSeason.priceModifiers).toEqual([new PriceModifier('gold', 'Gold', '#FFD700')])
+    expect(retrievedSeason.objectPriceModifiers).toEqual({ 'A-2': 'gold' })
 })

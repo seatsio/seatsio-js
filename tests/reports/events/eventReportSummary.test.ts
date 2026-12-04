@@ -1,6 +1,7 @@
 import { TestUtils } from '../../testUtils.js'
 import { ObjectProperties } from '../../../src/Events/ObjectProperties.js'
 import { CreateEventParams } from '../../../src/Events/CreateEventParams.js'
+import { PriceModifier } from '../../../src/Events/PriceModifier.js'
 
 test('summaryByStatus', async () => {
     const { client, user } = await TestUtils.createTestUserAndClient()
@@ -460,4 +461,20 @@ test('summaryByChannel', async () => {
             byZone: { NO_ZONE: 2 }
         }
     })
+})
+
+test('summaryByPriceModifier', async () => {
+    const { client, user } = await TestUtils.createTestUserAndClient()
+    const chartKey = TestUtils.getChartKey()
+    await TestUtils.createTestChart(chartKey, user.secretKey)
+    const event = await client.events.create(chartKey, new CreateEventParams()
+        .withPriceModifiers([new PriceModifier('aisle', 'Aisle', '#00AAFF')])
+        .withObjectPriceModifiers({ 'A-1': 'aisle', 'A-2': 'aisle' }))
+    await client.events.book(event.key, (new ObjectProperties('A-1')))
+
+    const report = await client.eventReports.summaryByPriceModifier(event.key)
+
+    expect(report.aisle.count).toBe(2)
+    expect(report.aisle.byStatus).toEqual({ booked: 1, free: 1 })
+    expect(report.NO_PRICE_MODIFIER.count).toBe(114)
 })

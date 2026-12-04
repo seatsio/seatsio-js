@@ -5,6 +5,7 @@ import { LocalDate } from '../../src/LocalDate.js'
 import { CreateEventParams } from '../../src/Events/CreateEventParams.js'
 import { Channel } from '../../src/Events/Channel.js'
 import { ForSaleConfig } from '../../src/Events/ForSaleConfig.js'
+import { PriceModifier } from '../../src/Events/PriceModifier.js'
 
 test('should check that a minimum of one event is required', async () => {
     const { client, user } = await TestUtils.createTestUserAndClient()
@@ -174,4 +175,17 @@ test('it supports for sale config', async () => {
 
     expect(events[0].forSaleConfig).toEqual(forSaleConfig1)
     expect(events[1].forSaleConfig).toEqual(forSaleConfig2)
+})
+
+test('it supports price modifiers', async () => {
+    const { client, user } = await TestUtils.createTestUserAndClient()
+    const chartKey = TestUtils.getChartKey()
+    await TestUtils.createTestChart(chartKey, user.secretKey)
+
+    const events = await client.events.createMultiple(chartKey, [new CreateEventParams()
+        .withPriceModifiers([new PriceModifier('aisle', 'Aisle', '#00AAFF')])
+        .withObjectPriceModifiers({ 'A-1': 'aisle' })])
+
+    expect(events[0].priceModifiers).toEqual([new PriceModifier('aisle', 'Aisle', '#00AAFF')])
+    expect(events[0].objectPriceModifiers).toEqual({ 'A-1': 'aisle' })
 })
