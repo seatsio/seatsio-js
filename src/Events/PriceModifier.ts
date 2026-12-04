@@ -10,9 +10,7 @@ export class PriceModifier {
     constructor (key: string, name: string, color?: string) {
         this.key = key
         this.name = name
-        if (color !== undefined) {
-            this.color = color
-        }
+        this.color = color
     }
 
     static fromJson (json: PriceModifierJson) {
