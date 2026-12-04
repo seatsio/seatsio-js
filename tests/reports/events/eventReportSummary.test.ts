@@ -480,9 +480,7 @@ test('summaryByPriceModifier', async () => {
 })
 
 test('summary reports contain a breakdown by price modifier when price modifiers are enabled', async () => {
-    const { client, user } = await TestUtils.createTestUserAndClient()
-    await client.accounts.updateSetting('PRICE_MODIFIERS_ENABLED', 'true')
-    await TestUtils.sleep(2000) // core-v2 caches workspace settings for 1 second
+    const { client, user } = await TestUtils.createTestUserAndClient({ priceModifiersEnabled: true })
     const chartKey = TestUtils.getChartKey()
     await TestUtils.createTestChart(chartKey, user.secretKey)
     const event = await client.events.create(chartKey, new CreateEventParams()
