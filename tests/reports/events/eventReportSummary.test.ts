@@ -478,3 +478,32 @@ test('summaryByPriceModifier', async () => {
     expect(report.aisle.byStatus).toEqual({ booked: 1, free: 1 })
     expect(report.NO_PRICE_MODIFIER.count).toBe(230)
 })
+
+test('summary reports contain a breakdown by price modifier when price modifiers are enabled', async () => {
+    const { client, user } = await TestUtils.createTestUserAndClient()
+    await client.accounts.updateSetting('PRICE_MODIFIERS_ENABLED', 'true')
+    await TestUtils.sleep(2000) // core-v2 caches workspace settings for 1 second
+    const chartKey = TestUtils.getChartKey()
+    await TestUtils.createTestChart(chartKey, user.secretKey)
+    const event = await client.events.create(chartKey, new CreateEventParams()
+        .withPriceModifiers([new PriceModifier('aisle', 'Aisle', '#00AAFF')])
+        .withObjectPriceModifiers({ 'A-1': 'aisle', 'A-2': 'aisle' }))
+    await client.events.book(event.key, (new ObjectProperties('A-1')))
+
+    const report = await client.eventReports.summaryByStatus(event.key)
+
+    expect(report.booked.byPriceModifier).toEqual({ aisle: 1 })
+    expect(report.free.byPriceModifier).toEqual({ aisle: 1, NO_PRICE_MODIFIER: 230 })
+})
+
+test('summary reports have no breakdown by price modifier when price modifiers are disabled', async () => {
+    const { client, user } = await TestUtils.createTestUserAndClient()
+    const chartKey = TestUtils.getChartKey()
+    await TestUtils.createTestChart(chartKey, user.secretKey)
+    const event = await client.events.create(chartKey)
+    await client.events.book(event.key, (new ObjectProperties('A-1')))
+
+    const report = await client.eventReports.summaryByStatus(event.key)
+
+    expect(report.booked.byPriceModifier).toBeUndefined()
+})

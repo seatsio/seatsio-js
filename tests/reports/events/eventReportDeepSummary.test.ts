@@ -142,3 +142,19 @@ test('deepSummaryByPriceModifier', async () => {
     expect(report.aisle.bySection.NO_SECTION.byStatus).toEqual({ booked: 1, free: 1 })
     expect(report.NO_PRICE_MODIFIER.count).toBe(230)
 })
+
+test('deep summary reports contain a breakdown by price modifier when price modifiers are enabled', async () => {
+    const { client, user } = await TestUtils.createTestUserAndClient()
+    await client.accounts.updateSetting('PRICE_MODIFIERS_ENABLED', 'true')
+    await TestUtils.sleep(2000) // core-v2 caches workspace settings for 1 second
+    const chartKey = TestUtils.getChartKey()
+    await TestUtils.createTestChart(chartKey, user.secretKey)
+    const event = await client.events.create(chartKey, new CreateEventParams()
+        .withPriceModifiers([new PriceModifier('aisle', 'Aisle', '#00AAFF')])
+        .withObjectPriceModifiers({ 'A-1': 'aisle', 'A-2': 'aisle' }))
+    await client.events.book(event.key, (new ObjectProperties('A-1')))
+
+    const report = await client.eventReports.deepSummaryByStatus(event.key)
+
+    expect(report.booked.bySection.NO_SECTION.byPriceModifier).toEqual({ aisle: 1 })
+})
