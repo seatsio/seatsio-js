@@ -60,6 +60,14 @@ export class Events {
                 requestParameters.categories = params.categories
             }
 
+            if (params.priceModifiers !== undefined) {
+                requestParameters.priceModifiers = params.priceModifiers
+            }
+
+            if (params.objectPriceModifiers !== undefined) {
+                requestParameters.objectPriceModifiers = params.objectPriceModifiers
+            }
+
             if (params.name !== undefined) {
                 requestParameters.name = params.name
             }
@@ -105,6 +113,14 @@ export class Events {
 
                 if (eventParams.categories !== undefined) {
                     eventRequest.categories = eventParams.categories
+                }
+
+                if (eventParams.priceModifiers !== undefined) {
+                    eventRequest.priceModifiers = eventParams.priceModifiers
+                }
+
+                if (eventParams.objectPriceModifiers !== undefined) {
+                    eventRequest.objectPriceModifiers = eventParams.objectPriceModifiers
                 }
 
                 if (eventParams.name !== undefined) {
@@ -160,6 +176,14 @@ export class Events {
 
         if (params.categories !== undefined) {
             requestParameters.categories = params.categories
+        }
+
+        if (params.priceModifiers !== undefined) {
+            requestParameters.priceModifiers = params.priceModifiers
+        }
+
+        if (params.objectPriceModifiers !== undefined) {
+            requestParameters.objectPriceModifiers = params.objectPriceModifiers
         }
 
         if (params.name !== undefined) {

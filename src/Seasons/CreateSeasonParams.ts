@@ -2,6 +2,8 @@ import { TableBookingConfig } from '../Events/TableBookingConfig.js'
 import { ChannelCreationParams } from '../Events/Channel.js'
 import { ForSaleConfig } from '../Events/ForSaleConfig.js'
 import { Category } from '../Charts/Category.js'
+import { PriceModifier } from '../Events/PriceModifier.js'
+import { Dict } from '../Dict.js'
 
 export class CreateSeasonParams {
     _eventKeys?: string[]
@@ -11,6 +13,8 @@ export class CreateSeasonParams {
     _tableBookingConfig?: TableBookingConfig
     _objectCategories?: object
     _categories?: Category[]
+    _priceModifiers?: PriceModifier[]
+    _objectPriceModifiers?: Dict<string>
     _channels?: ChannelCreationParams[]
     _forSaleConfig?: ForSaleConfig
     _forSalePropagated?: boolean
@@ -62,6 +66,16 @@ export class CreateSeasonParams {
 
     categories (categories: Category[]) {
         this._categories = categories
+        return this
+    }
+
+    priceModifiers (priceModifiers: PriceModifier[]) {
+        this._priceModifiers = priceModifiers
+        return this
+    }
+
+    objectPriceModifiers (objectPriceModifiers: Dict<string>) {
+        this._objectPriceModifiers = objectPriceModifiers
         return this
     }
 }

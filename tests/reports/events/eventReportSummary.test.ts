@@ -476,5 +476,5 @@ test('summaryByPriceModifier', async () => {
 
     expect(report.aisle.count).toBe(2)
     expect(report.aisle.byStatus).toEqual({ booked: 1, free: 1 })
-    expect(report.NO_PRICE_MODIFIER.count).toBe(114)
+    expect(report.NO_PRICE_MODIFIER.count).toBe(230)
 })

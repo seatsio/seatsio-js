@@ -86,6 +86,21 @@ export class EventReports {
             .then(res => res.data)
     }
 
+    byPriceModifier (eventKey: string, priceModifierKey: string | null = null) {
+        return this.client.get(EventReports.reportUrl('byPriceModifier', eventKey, priceModifierKey), { params: this.queryParams() })
+            .then(res => Utilities.createEventReport(res.data))
+    }
+
+    summaryByPriceModifier (eventKey: string) {
+        return this.client.get(EventReports.summaryReportUrl('byPriceModifier', eventKey), { params: this.queryParams() })
+            .then(res => res.data)
+    }
+
+    deepSummaryByPriceModifier (eventKey: string) {
+        return this.client.get(EventReports.deepSummaryReportUrl('byPriceModifier', eventKey), { params: this.queryParams() })
+            .then(res => res.data)
+    }
+
     byLabel (eventKey: string, label: string | null = null) {
         return this.client.get(EventReports.reportUrl('byLabel', eventKey, label), { params: this.queryParams() })
             .then(res => Utilities.createEventReport(res.data))

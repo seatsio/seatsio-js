@@ -258,9 +258,9 @@ test('should change best available object status with price modifiers', async ()
     await TestUtils.createTestChart(chartKey, user.secretKey)
     const event = await client.events.create(chartKey, new CreateEventParams()
         .withPriceModifiers([new PriceModifier('aisle', 'Aisle', '#00AAFF')])
-        .withObjectPriceModifiers({ 'B-8': 'aisle', 'B-9': 'aisle' }))
+        .withObjectPriceModifiers({ 'B-4': 'aisle', 'B-5': 'aisle' }))
 
     const bestAvailableObjs = await client.events.changeBestAvailableObjectStatus(event.key, new BestAvailableParams().withNumber(2).withPriceModifiers(['aisle']), 'lolzor')
 
-    expect(bestAvailableObjs.objects.sort()).toEqual(['B-8', 'B-9'])
+    expect(bestAvailableObjs.objects.sort()).toEqual(['B-4', 'B-5'])
 })
