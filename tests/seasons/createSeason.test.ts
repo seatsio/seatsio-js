@@ -5,6 +5,7 @@ import { TableBookingConfig } from '../../src/Events/TableBookingConfig.js'
 import { ForSaleConfig } from '../../src/Events/ForSaleConfig.js'
 import { Channel } from '../../src/Events/Channel.js'
 import { Category } from '../../src/Charts/Category.js'
+import { PriceModifier } from '../../src/Events/PriceModifier.js'
 
 test('chart key is required', async () => {
     const { client, user } = await TestUtils.createTestUserAndClient()
@@ -133,4 +134,17 @@ test('categories can be passed in', async () => {
     expect(season.categories!.filter((cat: Category) => cat.key === 'eventCat1').length).toEqual(1)
     expect(season.categories!.filter((cat: Category) => cat.key === 'eventCat1')[0].label).toEqual('Event Level Category')
     expect(season.categories!.filter((cat: Category) => cat.key === 'eventCat1')[0].color).toEqual('#AAABBB')
+})
+
+test('price modifiers can be passed in', async () => {
+    const { client, user } = await TestUtils.createTestUserAndClient()
+    const chartKey = TestUtils.getChartKey()
+    await TestUtils.createTestChart(chartKey, user.secretKey)
+
+    const season = await client.seasons.create(chartKey, new CreateSeasonParams()
+        .priceModifiers([new PriceModifier('aisle', 'Aisle', '#00AAFF')])
+        .objectPriceModifiers({ 'A-1': 'aisle' }))
+
+    expect(season.priceModifiers).toEqual([new PriceModifier('aisle', 'Aisle', '#00AAFF')])
+    expect(season.objectPriceModifiers).toEqual({ 'A-1': 'aisle' })
 })

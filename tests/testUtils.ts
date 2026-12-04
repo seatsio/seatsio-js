@@ -7,18 +7,19 @@ import { LabelAndType } from '../src/Common/LabelAndType.js'
 import { getConfig, readFixture } from './support/testEnvironment.js'
 
 export class TestUtils {
-    static async createTestUserAndClient () {
-        const company = await TestUtils.createTestCompany()
+    static async createTestUserAndClient (companySettings: object = {}) {
+        const company = await TestUtils.createTestCompany(companySettings)
         const user = company.admin
         const workspace = company.workspace
         const client = this.createClient(user.secretKey)
         return { user, workspace, client }
     }
 
-    static createTestCompany () {
+    static createTestCompany (companySettings: object = {}) {
         return axios({
             method: 'POST',
             url: getConfig().baseUrl + '/system/private/create-test-company',
+            data: companySettings,
             auth: {
                 username: this.systemApiSecret(),
                 password: ''

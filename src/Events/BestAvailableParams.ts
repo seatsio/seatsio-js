@@ -3,6 +3,7 @@ import { Dict } from '../Dict.js'
 export class BestAvailableParams {
     number?: number
     categories?: string[]
+    priceModifiers?: string[]
     zone?: string
     sections?: string[]
     extraData?: Dict<any>
@@ -17,6 +18,11 @@ export class BestAvailableParams {
 
     withCategories (categories: string[]) {
         this.categories = categories
+        return this
+    }
+
+    withPriceModifiers (priceModifiers: string[]) {
+        this.priceModifiers = priceModifiers
         return this
     }
 

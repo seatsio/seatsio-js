@@ -46,6 +46,14 @@ export class Seasons {
                 requestParameters.categories = seasonParams._categories
             }
 
+            if (seasonParams._priceModifiers !== undefined) {
+                requestParameters.priceModifiers = seasonParams._priceModifiers
+            }
+
+            if (seasonParams._objectPriceModifiers !== undefined) {
+                requestParameters.objectPriceModifiers = seasonParams._objectPriceModifiers
+            }
+
             if (seasonParams._tableBookingConfig !== undefined) {
                 requestParameters.tableBookingConfig = seasonParams._tableBookingConfig
             }
@@ -84,6 +92,14 @@ export class Seasons {
 
         if (params.categories !== undefined) {
             requestParameters.categories = params.categories
+        }
+
+        if (params.priceModifiers !== undefined) {
+            requestParameters.priceModifiers = params.priceModifiers
+        }
+
+        if (params.objectPriceModifiers !== undefined) {
+            requestParameters.objectPriceModifiers = params.objectPriceModifiers
         }
 
         if (params.name !== undefined) {

@@ -1,5 +1,7 @@
 import { TestUtils } from '../../testUtils.js'
 import { ObjectProperties } from '../../../src/Events/ObjectProperties.js'
+import { CreateEventParams } from '../../../src/Events/CreateEventParams.js'
+import { PriceModifier } from '../../../src/Events/PriceModifier.js'
 
 test('deepSummaryByStatus', async () => {
     const { client, user } = await TestUtils.createTestUserAndClient()
@@ -122,4 +124,35 @@ test('deepSummaryByChannel', async () => {
     expect(report.NO_CHANNEL.count).toEqual(232)
     expect(report.NO_CHANNEL.byCategoryLabel.Cat1.count).toEqual(116)
     expect(report.NO_CHANNEL.byCategoryLabel.Cat1.bySection.NO_SECTION).toEqual(116)
+})
+
+test('deepSummaryByPriceModifier', async () => {
+    const { client, user } = await TestUtils.createTestUserAndClient()
+    const chartKey = TestUtils.getChartKey()
+    await TestUtils.createTestChart(chartKey, user.secretKey)
+    const event = await client.events.create(chartKey, new CreateEventParams()
+        .withPriceModifiers([new PriceModifier('aisle', 'Aisle', '#00AAFF')])
+        .withObjectPriceModifiers({ 'A-1': 'aisle', 'A-2': 'aisle' }))
+    await client.events.book(event.key, (new ObjectProperties('A-1')))
+
+    const report = await client.eventReports.deepSummaryByPriceModifier(event.key)
+
+    expect(report.aisle.count).toBe(2)
+    expect(report.aisle.bySection.NO_SECTION.count).toBe(2)
+    expect(report.aisle.bySection.NO_SECTION.byStatus).toEqual({ booked: 1, free: 1 })
+    expect(report.NO_PRICE_MODIFIER.count).toBe(230)
+})
+
+test('deep summary reports contain a breakdown by price modifier when price modifiers are enabled', async () => {
+    const { client, user } = await TestUtils.createTestUserAndClient({ priceModifiersEnabled: true })
+    const chartKey = TestUtils.getChartKey()
+    await TestUtils.createTestChart(chartKey, user.secretKey)
+    const event = await client.events.create(chartKey, new CreateEventParams()
+        .withPriceModifiers([new PriceModifier('aisle', 'Aisle', '#00AAFF')])
+        .withObjectPriceModifiers({ 'A-1': 'aisle', 'A-2': 'aisle' }))
+    await client.events.book(event.key, (new ObjectProperties('A-1')))
+
+    const report = await client.eventReports.deepSummaryByStatus(event.key)
+
+    expect(report.booked.bySection.NO_SECTION.byPriceModifier).toEqual({ aisle: 1 })
 })

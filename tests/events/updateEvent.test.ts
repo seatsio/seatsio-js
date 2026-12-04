@@ -5,6 +5,7 @@ import { LocalDate } from '../../src/LocalDate.js'
 import { CreateEventParams } from '../../src/Events/CreateEventParams.js'
 import { UpdateEventParams } from '../../src/Events/UpdateEventParams.js'
 import { CreateSeasonParams } from '../../src/Seasons/CreateSeasonParams.js'
+import { PriceModifier } from '../../src/Events/PriceModifier.js'
 
 test('should update event key', async () => {
     const { client } = await TestUtils.createTestUserAndClient()
@@ -122,4 +123,65 @@ test('should update date', async () => {
 
     const retrievedEvent = await client.events.retrieve(event.key)
     expect(retrievedEvent.date).toEqual(new LocalDate(2020, 10, 2))
+})
+
+test('it supports updating price modifiers', async () => {
+    const { client, user } = await TestUtils.createTestUserAndClient()
+    const chartKey = TestUtils.getChartKey()
+    await TestUtils.createTestChart(chartKey, user.secretKey)
+    const event = await client.events.create(chartKey, new CreateEventParams()
+        .withPriceModifiers([new PriceModifier('aisle', 'Aisle', '#00AAFF')])
+        .withObjectPriceModifiers({ 'A-1': 'aisle' }))
+
+    await client.events.update(event.key, new UpdateEventParams()
+        .withPriceModifiers([new PriceModifier('gold', 'Gold', '#FFD700')])
+        .withObjectPriceModifiers({ 'A-2': 'gold' }))
+
+    const retrievedEvent = await client.events.retrieve(event.key)
+    expect(retrievedEvent.priceModifiers).toEqual([new PriceModifier('gold', 'Gold', '#FFD700')])
+    expect(retrievedEvent.objectPriceModifiers).toEqual({ 'A-2': 'gold' })
+})
+
+test('it keeps price modifiers when they are not passed in', async () => {
+    const { client, user } = await TestUtils.createTestUserAndClient()
+    const chartKey = TestUtils.getChartKey()
+    await TestUtils.createTestChart(chartKey, user.secretKey)
+    const event = await client.events.create(chartKey, new CreateEventParams()
+        .withPriceModifiers([new PriceModifier('aisle', 'Aisle', '#00AAFF')])
+        .withObjectPriceModifiers({ 'A-1': 'aisle' }))
+
+    await client.events.update(event.key, new UpdateEventParams().withName('a name'))
+
+    const retrievedEvent = await client.events.retrieve(event.key)
+    expect(retrievedEvent.priceModifiers).toEqual([new PriceModifier('aisle', 'Aisle', '#00AAFF')])
+    expect(retrievedEvent.objectPriceModifiers).toEqual({ 'A-1': 'aisle' })
+})
+
+test('it supports removing object price modifiers with null', async () => {
+    const { client, user } = await TestUtils.createTestUserAndClient()
+    const chartKey = TestUtils.getChartKey()
+    await TestUtils.createTestChart(chartKey, user.secretKey)
+    const event = await client.events.create(chartKey, new CreateEventParams()
+        .withPriceModifiers([new PriceModifier('aisle', 'Aisle', '#00AAFF')])
+        .withObjectPriceModifiers({ 'A-1': 'aisle' }))
+
+    await client.events.update(event.key, new UpdateEventParams().withObjectPriceModifiers(null))
+
+    const retrievedEvent = await client.events.retrieve(event.key)
+    expect(retrievedEvent.objectPriceModifiers ?? {}).toEqual({})
+    expect(retrievedEvent.priceModifiers).toEqual([new PriceModifier('aisle', 'Aisle', '#00AAFF')])
+})
+
+test('it supports removing object price modifiers with an empty object', async () => {
+    const { client, user } = await TestUtils.createTestUserAndClient()
+    const chartKey = TestUtils.getChartKey()
+    await TestUtils.createTestChart(chartKey, user.secretKey)
+    const event = await client.events.create(chartKey, new CreateEventParams()
+        .withPriceModifiers([new PriceModifier('aisle', 'Aisle', '#00AAFF')])
+        .withObjectPriceModifiers({ 'A-1': 'aisle' }))
+
+    await client.events.update(event.key, new UpdateEventParams().withObjectPriceModifiers({}))
+
+    const retrievedEvent = await client.events.retrieve(event.key)
+    expect(retrievedEvent.objectPriceModifiers ?? {}).toEqual({})
 })
