@@ -167,4 +167,27 @@ test('an event in a season inherits the price modifiers of the season and can ov
     expect(retrievedEvent.objectPriceModifiers).toEqual({ 'A-1': 'aisle', 'A-2': 'NO_PRICE_MODIFIER' })
     expect(retrievedEvent.ownObjectPriceModifiers).toEqual({ 'A-2': 'NO_PRICE_MODIFIER' })
     expect(retrievedEvent.season!.objectPriceModifiers).toEqual({ 'A-1': 'aisle', 'A-2': 'aisle' })
+    expect(retrievedEvent.season!.forSaleConfig).toBeNull()
+})
+
+test('an event in a season has the for sale config of the season', async () => {
+    const { client, user } = await TestUtils.createTestUserAndClient()
+    const chartKey = TestUtils.getChartKey()
+    await TestUtils.createTestChart(chartKey, user.secretKey)
+    const forSaleConfig = new ForSaleConfig(false, ['A-1'], { GA1: 5 }, ['Cat1'])
+
+    await client.seasons.create(chartKey, new CreateSeasonParams().forSaleConfig(forSaleConfig).eventKeys(['event1']))
+
+    const event = await client.events.retrieve('event1')
+    expect(event.season!.forSaleConfig).toEqual(forSaleConfig)
+})
+
+test('an event outside a season has no season data', async () => {
+    const { client, user } = await TestUtils.createTestUserAndClient()
+    const chartKey = TestUtils.getChartKey()
+    await TestUtils.createTestChart(chartKey, user.secretKey)
+
+    const event = await client.events.create(chartKey)
+
+    expect(event.season).toBeUndefined()
 })

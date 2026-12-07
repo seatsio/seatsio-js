@@ -13,6 +13,7 @@ export class EventObjectInfo {
     static BOOKED = 'booked'
     static HELD = 'reservedByToken'
     static RESALE = 'resale'
+    static NO_PRICE_MODIFIER = 'NO_PRICE_MODIFIER'
 
     availabilityReason: string
     bookAsAWhole?: boolean

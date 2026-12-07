@@ -9,7 +9,7 @@ export abstract class AbstractEventParams {
     objectCategories?: object
     categories?: Category[]
     priceModifiers?: PriceModifier[]
-    objectPriceModifiers?: Dict<string> | null
+    objectPriceModifiers?: Dict<string>
     name?: string
 
     withKey (key: string) {
@@ -38,7 +38,7 @@ export abstract class AbstractEventParams {
     }
 
     withObjectPriceModifiers (objectPriceModifiers: Dict<string> | null) {
-        this.objectPriceModifiers = objectPriceModifiers
+        this.objectPriceModifiers = objectPriceModifiers ?? {}
         return this
     }
 

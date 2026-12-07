@@ -201,6 +201,14 @@ export class Events {
         return this.client.post(`events/${encodeURIComponent(eventKey)}`, requestParameters)
     }
 
+    removePriceModifiers (eventKey: string) {
+        return this.update(eventKey, new UpdateEventParams().withPriceModifiers([]).withObjectPriceModifiers({}))
+    }
+
+    removeObjectPriceModifiers (eventKey: string) {
+        return this.update(eventKey, new UpdateEventParams().withObjectPriceModifiers({}))
+    }
+
     delete (eventKey: string) {
         return this.client.delete(`/events/${encodeURIComponent(eventKey)}`)
     }

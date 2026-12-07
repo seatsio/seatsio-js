@@ -5,6 +5,7 @@ import { TableBookingConfig } from './TableBookingConfig.js'
 import { Dict } from '../Dict.js'
 import { LocalDate } from '../LocalDate.js'
 import { PriceModifier, PriceModifierJson } from './PriceModifier.js'
+import { SeasonData } from './SeasonData.js'
 
 export type EventJson = Dict<any>
 
@@ -32,6 +33,7 @@ export class Event {
     date: LocalDate | null
     isInThePast: boolean
     partialSeasonKeysForEvent: string[]
+    season?: SeasonData
 
     constructor (json: EventJson) {
         this.id = json.id
@@ -57,6 +59,7 @@ export class Event {
         this.date = json.date ? LocalDate.parse(json.date) : null
         this.isInThePast = json.isInThePast
         this.partialSeasonKeysForEvent = json.partialSeasonKeysForEvent
+        this.season = json.season ? new SeasonData(json.season) : undefined
     }
 
     isSeason () {
