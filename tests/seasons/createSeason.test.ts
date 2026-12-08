@@ -5,6 +5,9 @@ import { TableBookingConfig } from '../../src/Events/TableBookingConfig.js'
 import { ForSaleConfig } from '../../src/Events/ForSaleConfig.js'
 import { Channel } from '../../src/Events/Channel.js'
 import { Category } from '../../src/Charts/Category.js'
+import { PriceModifier } from '../../src/Events/PriceModifier.js'
+import { UpdateEventParams } from '../../src/Events/UpdateEventParams.js'
+import { EventObjectInfo } from '../../src/Events/EventObjectInfo.js'
 
 test('chart key is required', async () => {
     const { client, user } = await TestUtils.createTestUserAndClient()
@@ -133,4 +136,58 @@ test('categories can be passed in', async () => {
     expect(season.categories!.filter((cat: Category) => cat.key === 'eventCat1').length).toEqual(1)
     expect(season.categories!.filter((cat: Category) => cat.key === 'eventCat1')[0].label).toEqual('Event Level Category')
     expect(season.categories!.filter((cat: Category) => cat.key === 'eventCat1')[0].color).toEqual('#AAABBB')
+})
+
+test('price modifiers can be passed in', async () => {
+    const { client, user } = await TestUtils.createTestUserAndClient()
+    const chartKey = TestUtils.getChartKey()
+    await TestUtils.createTestChart(chartKey, user.secretKey)
+
+    const season = await client.seasons.create(chartKey, new CreateSeasonParams()
+        .priceModifiers([new PriceModifier('aisle', 'Aisle', '#00AAFF')])
+        .objectPriceModifiers({ 'A-1': 'aisle' }))
+
+    expect(season.priceModifiers).toEqual([new PriceModifier('aisle', 'Aisle', '#00AAFF')])
+    expect(season.objectPriceModifiers).toEqual({ 'A-1': 'aisle' })
+})
+
+test('an event in a season inherits the price modifiers of the season and can override them', async () => {
+    const { client, user } = await TestUtils.createTestUserAndClient()
+    const chartKey = TestUtils.getChartKey()
+    await TestUtils.createTestChart(chartKey, user.secretKey)
+    const season = await client.seasons.create(chartKey, new CreateSeasonParams()
+        .priceModifiers([new PriceModifier('aisle', 'Aisle', '#00AAFF')])
+        .objectPriceModifiers({ 'A-1': 'aisle', 'A-2': 'aisle' }))
+    const [event] = await client.seasons.createEvents(season.key, 1)
+
+    await client.events.update(event.key, new UpdateEventParams().withObjectPriceModifiers({ 'A-2': EventObjectInfo.NO_PRICE_MODIFIER }))
+
+    const retrievedEvent = await client.events.retrieve(event.key)
+    expect(retrievedEvent.priceModifiers).toEqual([new PriceModifier('aisle', 'Aisle', '#00AAFF')])
+    expect(retrievedEvent.objectPriceModifiers).toEqual({ 'A-1': 'aisle', 'A-2': 'NO_PRICE_MODIFIER' })
+    expect(retrievedEvent.ownObjectPriceModifiers).toEqual({ 'A-2': 'NO_PRICE_MODIFIER' })
+    expect(retrievedEvent.season!.objectPriceModifiers).toEqual({ 'A-1': 'aisle', 'A-2': 'aisle' })
+    expect(retrievedEvent.season!.forSaleConfig).toBeNull()
+})
+
+test('an event in a season has the for sale config of the season', async () => {
+    const { client, user } = await TestUtils.createTestUserAndClient()
+    const chartKey = TestUtils.getChartKey()
+    await TestUtils.createTestChart(chartKey, user.secretKey)
+    const forSaleConfig = new ForSaleConfig(false, ['A-1'], { GA1: 5 }, ['Cat1'])
+
+    await client.seasons.create(chartKey, new CreateSeasonParams().forSaleConfig(forSaleConfig).eventKeys(['event1']))
+
+    const event = await client.events.retrieve('event1')
+    expect(event.season!.forSaleConfig).toEqual(forSaleConfig)
+})
+
+test('an event outside a season has no season data', async () => {
+    const { client, user } = await TestUtils.createTestUserAndClient()
+    const chartKey = TestUtils.getChartKey()
+    await TestUtils.createTestChart(chartKey, user.secretKey)
+
+    const event = await client.events.create(chartKey)
+
+    expect(event.season).toBeUndefined()
 })

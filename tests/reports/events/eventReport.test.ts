@@ -7,6 +7,7 @@ import { CreateEventParams } from '../../../src/Events/CreateEventParams.js'
 import { CreateSeasonParams } from '../../../src/Seasons/CreateSeasonParams.js'
 import { AreaTypes } from '../../../src/Common/AreaType.js'
 import { TableTypes } from '../../../src/Common/TableType.js'
+import { PriceModifier } from '../../../src/Events/PriceModifier.js'
 
 test('withSeasonBookingsNotPropagated returns a new instance rather than mutating the original', async () => {
     const { client, user } = await TestUtils.createTestUserAndClient()
@@ -473,4 +474,62 @@ test('report has resale listing ID', async () => {
 
     const reportItem = report['A-1'][0]
     expect(reportItem.resaleListingId).toBe('listing1')
+})
+
+test('report items contain the price modifier', async () => {
+    const { client, user } = await TestUtils.createTestUserAndClient()
+    const chartKey = TestUtils.getChartKey()
+    await TestUtils.createTestChart(chartKey, user.secretKey)
+    const event = await client.events.create(chartKey, new CreateEventParams()
+        .withPriceModifiers([new PriceModifier('aisle', 'Aisle', '#00AAFF')])
+        .withObjectPriceModifiers({ 'A-1': 'aisle' }))
+
+    const report = await client.eventReports.byLabel(event.key)
+
+    expect(report['A-1'][0].priceModifierKey).toBe('aisle')
+    expect(report['A-1'][0].priceModifierName).toBe('Aisle')
+    expect(report['A-2'][0].priceModifierKey).toBeUndefined()
+    expect(report['A-2'][0].priceModifierName).toBeUndefined()
+})
+
+test('report by price modifier', async () => {
+    const { client, user } = await TestUtils.createTestUserAndClient()
+    const chartKey = TestUtils.getChartKey()
+    await TestUtils.createTestChart(chartKey, user.secretKey)
+    const event = await client.events.create(chartKey, new CreateEventParams()
+        .withPriceModifiers([new PriceModifier('aisle', 'Aisle', '#00AAFF')])
+        .withObjectPriceModifiers({ 'A-1': 'aisle', 'A-2': 'aisle' }))
+
+    const report = await client.eventReports.byPriceModifier(event.key)
+
+    expect(report.aisle.map(o => o.label).sort()).toEqual(['A-1', 'A-2'])
+    expect(report.NO_PRICE_MODIFIER.length).toBe(32)
+})
+
+test('report by specific price modifier', async () => {
+    const { client, user } = await TestUtils.createTestUserAndClient()
+    const chartKey = TestUtils.getChartKey()
+    await TestUtils.createTestChart(chartKey, user.secretKey)
+    const event = await client.events.create(chartKey, new CreateEventParams()
+        .withPriceModifiers([new PriceModifier('aisle', 'Aisle', '#00AAFF')])
+        .withObjectPriceModifiers({ 'A-1': 'aisle', 'A-2': 'aisle' }))
+
+    const report = await client.eventReports.byPriceModifier(event.key, 'aisle')
+
+    expect(Object.keys(report)).toEqual(['aisle'])
+    expect(report.aisle.map(o => o.label).sort()).toEqual(['A-1', 'A-2'])
+})
+
+test('report by objects without a price modifier', async () => {
+    const { client, user } = await TestUtils.createTestUserAndClient()
+    const chartKey = TestUtils.getChartKey()
+    await TestUtils.createTestChart(chartKey, user.secretKey)
+    const event = await client.events.create(chartKey, new CreateEventParams()
+        .withPriceModifiers([new PriceModifier('aisle', 'Aisle', '#00AAFF')])
+        .withObjectPriceModifiers({ 'A-1': 'aisle', 'A-2': 'aisle' }))
+
+    const report = await client.eventReports.byPriceModifier(event.key, 'NO_PRICE_MODIFIER')
+
+    expect(Object.keys(report)).toEqual(['NO_PRICE_MODIFIER'])
+    expect(report.NO_PRICE_MODIFIER.length).toBe(32)
 })

@@ -13,12 +13,15 @@ export class EventObjectInfo {
     static BOOKED = 'booked'
     static HELD = 'reservedByToken'
     static RESALE = 'resale'
+    static NO_PRICE_MODIFIER = 'NO_PRICE_MODIFIER'
 
     availabilityReason: string
     bookAsAWhole?: boolean
     capacity?: number
     categoryKey?: string
     categoryLabel?: string
+    priceModifierKey?: string
+    priceModifierName?: string
     channel?: string
     displayedObjectType?: string
     parentDisplayedObjectType?: string
@@ -69,6 +72,8 @@ export class EventObjectInfo {
         this.status = json.status
         this.categoryLabel = json.categoryLabel
         this.categoryKey = json.categoryKey
+        this.priceModifierKey = json.priceModifierKey
+        this.priceModifierName = json.priceModifierName
         this.ticketType = json.ticketType
         this.entrance = json.entrance
         this.objectType = json.objectType

@@ -5,6 +5,7 @@ import { LocalDate } from '../../src/LocalDate.js'
 import { CreateEventParams } from '../../src/Events/CreateEventParams.js'
 import { Channel } from '../../src/Events/Channel.js'
 import { ForSaleConfig } from '../../src/Events/ForSaleConfig.js'
+import { PriceModifier } from '../../src/Events/PriceModifier.js'
 
 test('should check that only chart key is required', async () => {
     const { client, user } = await TestUtils.createTestUserAndClient()
@@ -127,4 +128,29 @@ test('it supports for sale config', async () => {
     const event = await client.events.create(chartKey, new CreateEventParams().withForSaleConfig(forSaleConfig))
 
     expect(event.forSaleConfig).toEqual(forSaleConfig)
+})
+
+test('it supports price modifiers', async () => {
+    const { client, user } = await TestUtils.createTestUserAndClient()
+    const chartKey = TestUtils.getChartKey()
+    await TestUtils.createTestChart(chartKey, user.secretKey)
+
+    const event = await client.events.create(chartKey, new CreateEventParams()
+        .withPriceModifiers([new PriceModifier('aisle', 'Aisle', '#00AAFF'), new PriceModifier('gold', 'Gold')])
+        .withObjectPriceModifiers({ 'A-1': 'aisle', 'A-2': 'gold' }))
+
+    expect(event.priceModifiers).toEqual([new PriceModifier('aisle', 'Aisle', '#00AAFF'), new PriceModifier('gold', 'Gold', event.priceModifiers[1].color)])
+    expect(event.priceModifiers[1].color).toBeTruthy()
+    expect(event.objectPriceModifiers).toEqual({ 'A-1': 'aisle', 'A-2': 'gold' })
+    expect(event.ownObjectPriceModifiers).toEqual({ 'A-1': 'aisle', 'A-2': 'gold' })
+})
+
+test('price modifiers are empty by default', async () => {
+    const { client, user } = await TestUtils.createTestUserAndClient()
+    const chartKey = TestUtils.getChartKey()
+    await TestUtils.createTestChart(chartKey, user.secretKey)
+
+    const event = await client.events.create(chartKey)
+
+    expect(event.priceModifiers).toEqual([])
 })

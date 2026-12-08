@@ -4,6 +4,8 @@ import { Category } from '../Charts/Category.js'
 import { TableBookingConfig } from './TableBookingConfig.js'
 import { Dict } from '../Dict.js'
 import { LocalDate } from '../LocalDate.js'
+import { PriceModifier, PriceModifierJson } from './PriceModifier.js'
+import { SeasonData } from './SeasonData.js'
 
 export type EventJson = Dict<any>
 
@@ -20,6 +22,9 @@ export class Event {
     isTopLevelSeason: boolean
     key: string
     objectCategories?: Map<string, any>
+    priceModifiers: PriceModifier[]
+    objectPriceModifiers?: Dict<string>
+    ownObjectPriceModifiers?: Dict<string>
     supportsBestAvailable: boolean
     tableBookingConfig: TableBookingConfig
     topLevelSeasonKey?: string
@@ -28,6 +33,7 @@ export class Event {
     date: LocalDate | null
     isInThePast: boolean
     partialSeasonKeysForEvent: string[]
+    season?: SeasonData
 
     constructor (json: EventJson) {
         this.id = json.id
@@ -46,10 +52,14 @@ export class Event {
         this.isEventInSeason = json.isEventInSeason
         this.objectCategories = json.objectCategories
         this.categories = json.categories ? json.categories!.map((c: ChannelJson) => Category.fromJson(c)) : null
+        this.priceModifiers = json.priceModifiers ? json.priceModifiers.map((p: PriceModifierJson) => PriceModifier.fromJson(p)) : []
+        this.objectPriceModifiers = json.objectPriceModifiers
+        this.ownObjectPriceModifiers = json.ownObjectPriceModifiers
         this.name = json.name || null
         this.date = json.date ? LocalDate.parse(json.date) : null
         this.isInThePast = json.isInThePast
         this.partialSeasonKeysForEvent = json.partialSeasonKeysForEvent
+        this.season = json.season ? new SeasonData(json.season) : undefined
     }
 
     isSeason () {

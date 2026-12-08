@@ -2,6 +2,7 @@ import { EventObjectInfo } from '../../src/Events/EventObjectInfo.js'
 import { TestUtils } from '../testUtils.js'
 import { CreateEventParams } from '../../src/Events/CreateEventParams.js'
 import { BestAvailableParams } from '../../src/Events/BestAvailableParams.js'
+import { PriceModifier } from '../../src/Events/PriceModifier.js'
 
 test('should change best available object status', async () => {
     const { client, user } = await TestUtils.createTestUserAndClient()
@@ -249,4 +250,17 @@ test('accessible seats', async () => {
 
     expect(bestAvailableObjs.nextToEachOther).toBe(true)
     expect(bestAvailableObjs.objects.sort()).toEqual(['A-6', 'A-7', 'A-8'])
+})
+
+test('should change best available object status with price modifiers', async () => {
+    const { client, user } = await TestUtils.createTestUserAndClient()
+    const chartKey = TestUtils.getChartKey()
+    await TestUtils.createTestChart(chartKey, user.secretKey)
+    const event = await client.events.create(chartKey, new CreateEventParams()
+        .withPriceModifiers([new PriceModifier('aisle', 'Aisle', '#00AAFF')])
+        .withObjectPriceModifiers({ 'B-4': 'aisle', 'B-5': 'aisle' }))
+
+    const bestAvailableObjs = await client.events.changeBestAvailableObjectStatus(event.key, new BestAvailableParams().withNumber(2).withPriceModifiers(['aisle']), 'lolzor')
+
+    expect(bestAvailableObjs.objects.sort()).toEqual(['B-4', 'B-5'])
 })
