@@ -1,4 +1,5 @@
 import { createServer, request as httpRequest, type IncomingMessage, type Server } from 'node:http'
+import { request as httpsRequest } from 'node:https'
 import { type AddressInfo } from 'node:net'
 import { TestUtils } from '../testUtils.js'
 import { SeatsioClient } from '../../src/SeatsioClient.js'
@@ -31,9 +32,10 @@ test('retrying a lost response by hand with the same key creates one event', asy
 
 function startProxyDroppingTheResponseOf (requestToDrop: number, countRequest: () => number): Promise<Server> {
     const target = new URL(getConfig().baseUrl)
+    const request = target.protocol === 'https:' ? httpsRequest : httpRequest
     const server = createServer((incoming, outgoing) => {
         const requestNumber = countRequest()
-        const forwarded = httpRequest({
+        const forwarded = request({
             hostname: target.hostname,
             port: target.port,
             path: incoming.url,
@@ -48,6 +50,7 @@ function startProxyDroppingTheResponseOf (requestToDrop: number, countRequest: (
             outgoing.writeHead(response.statusCode!, response.headers)
             response.pipe(outgoing)
         })
+        forwarded.on('error', () => outgoing.socket?.destroy())
         incoming.pipe(forwarded)
     })
     return new Promise(resolve => server.listen(0, () => resolve(server)))
