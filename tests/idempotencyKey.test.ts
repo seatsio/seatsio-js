@@ -1,0 +1,152 @@
+import { Region } from '../src/Region.js'
+import { SeatsioClient } from '../src/SeatsioClient.js'
+import { FakeHttp, type FakeReply, json, queue, rateLimited } from './support/fakeHttp.js'
+import { getConfig } from './support/testEnvironment.js'
+
+const UUID_V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
+
+function httpbinClient () {
+    return new SeatsioClient(new Region(getConfig().httpbinUrl), 'someSecretKey')
+}
+
+function unreachableClient () {
+    return new SeatsioClient(new Region('http://localhost:1'), 'someSecretKey').setMaxRetries(0)
+}
+
+function sentIdempotencyKey (response: any) {
+    const stringFromHttpbinOrArrayFromHttpbingo = response.data.headers['Idempotency-Key']
+    return Array.isArray(stringFromHttpbinOrArrayFromHttpbingo) ? stringFromHttpbinOrArrayFromHttpbingo[0] : stringFromHttpbinOrArrayFromHttpbingo
+}
+
+test('posts get an idempotency key', async () => {
+    const response = await httpbinClient().client.post('/anything', {})
+    expect(sentIdempotencyKey(response)).toMatch(UUID_V4)
+})
+
+test('deletes get an idempotency key', async () => {
+    const response = await httpbinClient().client.delete('/anything')
+    expect(sentIdempotencyKey(response)).toMatch(UUID_V4)
+})
+
+test('puts get an idempotency key', async () => {
+    const response = await httpbinClient().client.put('/anything', {})
+    expect(sentIdempotencyKey(response)).toMatch(UUID_V4)
+})
+
+test('patches get an idempotency key', async () => {
+    const response = await httpbinClient().client.patch('/anything', {})
+    expect(sentIdempotencyKey(response)).toMatch(UUID_V4)
+})
+
+test('gets do not get an idempotency key', async () => {
+    const response = await httpbinClient().client.get('/anything')
+    expect(response.data.headers['Idempotency-Key']).toBeUndefined()
+})
+
+test('each request gets its own key', async () => {
+    const client = httpbinClient()
+    const first = await client.client.post('/anything', {})
+    const second = await client.client.post('/anything', {})
+    expect(sentIdempotencyKey(first)).not.toEqual(sentIdempotencyKey(second))
+})
+
+test('every client made with a supplied key sends it', async () => {
+    const key = crypto.randomUUID()
+    const client = httpbinClient()
+    expect(sentIdempotencyKey(await client.withIdempotencyKey(key).client.post('/anything', {}))).toEqual(key)
+    expect(sentIdempotencyKey(await client.withIdempotencyKey(key).client.post('/anything', {}))).toEqual(key)
+})
+
+test('a client made with a supplied key keeps the settings of the client it was made from', async () => {
+    const client = httpbinClient().setMaxRetries(2)
+    const listener = () => ({ onRequestStarted: () => {}, onRequestEnded: () => {} })
+    client.setRequestListener(listener)
+
+    const withKey = client.withIdempotencyKey(crypto.randomUUID())
+
+    // @ts-ignore
+    expect(withKey.client.maxRetries).toBe(2)
+    expect(withKey.requestListener).toBe(listener)
+    expect(withKey._retryClock).toBe(client._retryClock)
+})
+
+test.each([
+    [undefined],
+    [null],
+    ['not a uuid'],
+    ['f81d4fae-7dec-11d0-a765-00a0c91e6bf6'],
+    ['00000000-0000-0000-0000-000000000000'],
+    ['550e8400-e29b-41d4-c716-446655440000']
+])('supplied key %s must be a v4 UUID', (key: any) => {
+    expect(() => httpbinClient().withIdempotencyKey(key)).toThrow('is not a v4 UUID')
+})
+
+test('failed requests expose their idempotency key', async () => {
+    const error = await httpbinClient().client.post('/status/500', {}).catch(e => e)
+    expect(error.idempotencyKey).toMatch(UUID_V4)
+})
+
+test('connection failures expose their idempotency key', async () => {
+    const error = await unreachableClient().client.post('/anything', {}).catch(e => e)
+    expect(error.idempotencyKey).toMatch(UUID_V4)
+})
+
+test('connection failures of gets have no key', async () => {
+    const error = await unreachableClient().client.get('/anything').catch(e => e)
+    expect(error.idempotencyKey).toBeUndefined()
+})
+
+const errorResponses: [string, FakeReply][] = [
+    ['an error code', json(400, '{"errors": [{"code": "EVENT_NOT_FOUND", "message": "EVENT_NOT_FOUND"}]}')],
+    ['an empty JSON object', json(500, '{}')],
+    ['no errors', json(500, '{"errors": []}')],
+    ['a malformed JSON body', json(500, 'malformed')],
+    ['an empty text body', { status: 500, headers: { 'Content-Type': 'text/plain' } }],
+    ['no content type', { status: 500, body: '{}' }]
+]
+
+test.each(errorResponses)('an error response with %s exposes the key of a write', async (_, reply) => {
+    const http = new FakeHttp(queue(reply))
+
+    const error = await http.client().client.post('/', {}).catch(e => e)
+
+    expect(error.idempotencyKey).toMatch(UUID_V4)
+    expect(error.idempotencyKey).toBe(http.sentHeader(1, 'Idempotency-Key'))
+})
+
+test.each(errorResponses)('an error response with %s to a get has no key and keeps its shape', async (_, reply) => {
+    const http = new FakeHttp(queue(reply))
+
+    const error = await http.client().client.get('/').catch(e => e)
+
+    expect(error.idempotencyKey).toBeUndefined()
+    expect(error instanceof Error).toBe(false)
+})
+
+test('an error response without a body to a write keeps its message', async () => {
+    const http = new FakeHttp(queue({ status: 500 }))
+
+    const error = await http.client().client.post('/events', {}).catch(e => e)
+
+    expect(error).toBeInstanceOf(Error)
+    expect(error.message).toBe('post /events resulted in 500 error')
+})
+
+test('retries after a 429 send the same key', async () => {
+    const http = new FakeHttp(queue(rateLimited(), rateLimited(), json(200, '{}')))
+
+    await http.client().client.post('/', {})
+
+    const keys = [1, 2, 3].map(i => http.sentHeader(i, 'Idempotency-Key'))
+    expect(keys[0]).toMatch(UUID_V4)
+    expect(new Set(keys).size).toBe(1)
+})
+
+test('a 429 that runs out of retries exposes the key', async () => {
+    const http = new FakeHttp(() => rateLimited())
+
+    const error = await http.client().setMaxRetries(1).client.post('/', {}).catch(e => e)
+
+    expect(error.errors[0].code).toBe('RATE_LIMIT_EXCEEDED')
+    expect(error.idempotencyKey).toBe(http.sentHeader(1, 'Idempotency-Key'))
+})
