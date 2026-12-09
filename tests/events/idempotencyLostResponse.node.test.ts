@@ -12,9 +12,7 @@ afterEach(() => {
 })
 
 test('retrying a lost response by hand with the same key creates one event', async () => {
-    const { client, user } = await TestUtils.createTestUserAndClient({ idempotencyEnabled: true })
-    const chartKey = TestUtils.getChartKey()
-    await TestUtils.createTestChart(chartKey, user.secretKey)
+    const { client, user, chartKey } = await TestUtils.createTestUserClientAndChart({ idempotencyEnabled: true })
     let requests = 0
     proxy = await startProxyDroppingTheResponseOf(2, () => ++requests)
     const clientViaProxy = new SeatsioClient(new Region(`http://localhost:${(proxy.address() as AddressInfo).port}`), user.secretKey)

@@ -340,14 +340,14 @@ Don't resend a request that got a response, such as a validation error: the serv
 
 You can also supply your own key with `withIdempotencyKey(key)`. It must be a v4 UUID (`crypto.randomUUID()` gives you one), otherwise `withIdempotencyKey()` throws an error.
 
-The client that `withIdempotencyKey()` returns has the workspace key, extra headers, maximum retries, request listener, timeout and adapter of the client it was made from. Interceptors you added to `client.client` are not copied.
+The client that `withIdempotencyKey()` returns has the workspace key, extra headers, maximum retries, request listener, timeout and adapter of the client it was made from. Interceptors you added to `client.client` are not copied. It is always a plain `SeatsioClient`: if you call `withIdempotencyKey()` on a subclass of `SeatsioClient`, the fields and methods that the subclass adds are not there.
 
 ## Rate limiting - exponential backoff
 
 This library supports [exponential backoff](https://en.wikipedia.org/wiki/Exponential_backoff).
 
-When you send too many concurrent requests, the server returns an error `429 - Too Many Requests`. The client reacts to this by waiting for a while, and then retrying the request. The wait grows exponentially and is randomized (jitter) so that concurrent clients don't retry in lockstep. When the response has a `Retry-After` header in seconds, the client waits at least that long (at most 30 seconds).
-If the request still fails with an error `429`, it waits a little longer, and try again. By default this happens 5 times, before giving up (after 6 to 12 seconds of waiting, unless `Retry-After` asks for longer). A request never waits more than 60 seconds in total: when that is used up, the client gives up even if retries are left.
+When you send too many concurrent requests, the server returns an error `429 - Too Many Requests`. The client reacts to this by waiting for a while, and then retrying the request. The wait grows exponentially and is randomized (jitter) so that concurrent clients don't retry in lockstep. When the response has a `Retry-After` header in seconds, the client waits at least that long (at most 30 seconds). In a browser, the client can only read `Retry-After` when the server lists it in `Access-Control-Expose-Headers`; otherwise it uses the backoff alone.
+If the request still fails with an error `429`, it waits a little longer, and try again. By default this happens 5 times, before giving up (after 6 to 12 seconds of waiting, unless `Retry-After` asks for longer). A request never waits more than 60 seconds in total: when that is used up, or when `Retry-After` asks for longer than what is left of it, the client gives up even if retries are left.
 
 To change the maximum number of retries, create the `SeatsioClient` as follows:
 

@@ -117,6 +117,32 @@ test('writes get a v4 key when crypto.randomUUID is not available', async () => 
     }
 })
 
+test('writes get a v4 key when there is no crypto at all', async () => {
+    vi.stubGlobal('crypto', undefined)
+    try {
+        const http = new FakeHttp(queue(json(200, '{}')))
+
+        await http.client().client.post('/', {})
+
+        expect(http.sentHeader(1, 'Idempotency-Key')).toMatch(UUID_V4)
+    } finally {
+        vi.unstubAllGlobals()
+    }
+})
+
+test('a supplied key may be upper case', async () => {
+    const http = new FakeHttp(queue(json(200, '{}')))
+    const key = crypto.randomUUID().toUpperCase()
+
+    await http.client().withIdempotencyKey(key).client.post('/', {})
+
+    expect(http.sentHeader(1, 'Idempotency-Key')).toBe(key)
+})
+
+test('null extra headers are allowed', () => {
+    expect(() => new SeatsioClient(new Region(getConfig().httpbinUrl), 'someSecretKey', undefined, null as any)).not.toThrow()
+})
+
 test.each([
     [undefined],
     [null],

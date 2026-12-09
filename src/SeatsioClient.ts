@@ -13,14 +13,13 @@ import { Seasons } from './Seasons/Seasons.js'
 import { TicketBuyers } from './TicketBuyers/TicketBuyers.js'
 import { Workspaces } from './Workspaces/Workspaces.js'
 import { type RetryClock, systemRetryClock } from './utilities/RetryClock.js'
-import { uuidV4 } from './utilities/uuidV4.js'
+import { isUuidV4, uuidV4 } from './utilities/uuidV4.js'
 import { IDEMPOTENCY_KEY_HEADER } from './utilities/idempotencyKeyHeader.js'
 
 const TEN_SECONDS = 10000
 const MAX_RETRY_AFTER_MS = 30000
 const MAX_TOTAL_RETRY_WAIT_MS = 60000
 const SAFE_METHODS = ['get', 'head', 'options', 'trace']
-const UUID_V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
 
 export class SeatsioClient {
     accounts: Accounts
@@ -45,7 +44,8 @@ export class SeatsioClient {
     private readonly extraHeaders: RawAxiosRequestHeaders
     private idempotencyKey: string | undefined
 
-    constructor (region: Region, secretKey: string, workspaceKey: string | undefined = undefined, extraHeaders: RawAxiosRequestHeaders = {}) {
+    constructor (region: Region, secretKey: string, workspaceKey: string | undefined = undefined, extraHeadersOrNull: RawAxiosRequestHeaders | null = {}) {
+        const extraHeaders = extraHeadersOrNull ?? {}
         if (Object.keys(extraHeaders).some(name => name.toLowerCase() === IDEMPOTENCY_KEY_HEADER.toLowerCase())) {
             throw new Error(`Don't pass ${IDEMPOTENCY_KEY_HEADER} in extraHeaders; use withIdempotencyKey() to supply a key`)
         }
@@ -137,7 +137,7 @@ export class SeatsioClient {
     }
 
     withIdempotencyKey (idempotencyKey: string): SeatsioClient {
-        if (typeof idempotencyKey !== 'string' || !UUID_V4.test(idempotencyKey)) {
+        if (!isUuidV4(idempotencyKey)) {
             throw new Error(`Idempotency key ${idempotencyKey} is not a v4 UUID`)
         }
         const client = new SeatsioClient(this.region, this.secretKey, this.workspaceKey, this.extraHeaders)
@@ -181,7 +181,11 @@ function exponentialBackoffInterceptor (axios: any, clock: () => RetryClock) {
 
         const backoff = Math.pow(2, retryCount + 2) * 100
         const jittered = backoff / 2 + Math.floor(Math.random() * (backoff / 2 + 1))
-        const wait = Math.min(Math.max(jittered, retryAfterMs(error.response)), remaining)
+        const retryAfter = retryAfterMs(error.response)
+        if (retryAfter > remaining) {
+            throw error
+        }
+        const wait = Math.min(Math.max(jittered, retryAfter), remaining)
         try {
             await clock().sleep(wait, config.signal)
         } catch {

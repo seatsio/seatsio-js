@@ -45,12 +45,22 @@ test('a Retry-After header is capped at thirty seconds', async () => {
 })
 
 test('the waits of one request add up to at most sixty seconds', async () => {
+    const http = new FakeHttp(() => rateLimited({ 'Retry-After': '20' }))
+
+    const error = await http.client().client.post('/').catch(e => e)
+
+    expect(http.clock.sleeps).toEqual([20000, 20000, 20000])
+    expect(http.requests).toHaveLength(4)
+    expect(error.errors[0].code).toBe('RATE_LIMIT_EXCEEDED')
+})
+
+test('gives up instead of retrying before Retry-After when the sixty seconds are nearly used up', async () => {
     const http = new FakeHttp(() => rateLimited({ 'Retry-After': '25' }))
 
     const error = await http.client().client.post('/').catch(e => e)
 
-    expect(http.clock.sleeps).toEqual([25000, 25000, 10000])
-    expect(http.requests).toHaveLength(4)
+    expect(http.clock.sleeps).toEqual([25000, 25000])
+    expect(http.requests).toHaveLength(3)
     expect(error.errors[0].code).toBe('RATE_LIMIT_EXCEEDED')
 })
 
@@ -107,4 +117,13 @@ test('aborting the request ends a real wait early', async () => {
 
     expect(error.errors[0].code).toBe('RATE_LIMIT_EXCEEDED')
     expect(Date.now() - start).toBeLessThan(5000)
+})
+
+test('a real wait on an already aborted request ends at once', async () => {
+    const reason = new Error('aborted')
+    const start = Date.now()
+
+    await expect(systemRetryClock.sleep(30000, AbortSignal.abort(reason))).rejects.toBe(reason)
+
+    expect(Date.now() - start).toBeLessThan(1000)
 })

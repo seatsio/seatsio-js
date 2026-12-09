@@ -2,11 +2,8 @@ import { TestUtils } from '../testUtils.js'
 import { CreateEventParams } from '../../src/Events/CreateEventParams.js'
 import { UUID_V4 } from '../support/uuid.js'
 
-async function companyWithIdempotency (enabled: boolean) {
-    const { client, user } = await TestUtils.createTestUserAndClient(enabled ? { idempotencyEnabled: true } : {})
-    const chartKey = TestUtils.getChartKey()
-    await TestUtils.createTestChart(chartKey, user.secretKey)
-    return { client, chartKey }
+function companyWithIdempotency (enabled: boolean) {
+    return TestUtils.createTestUserClientAndChart(enabled ? { idempotencyEnabled: true } : {})
 }
 
 test('the same key replays the response', async () => {
