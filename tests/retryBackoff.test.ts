@@ -1,0 +1,90 @@
+import { systemRetryClock } from '../src/utilities/RetryClock.js'
+import { FakeHttp, json, queue, rateLimited } from './support/fakeHttp.js'
+
+const rateLimitedFiveTimesThenOk = () => queue(rateLimited(), rateLimited(), rateLimited(), rateLimited(), rateLimited(), json(200, '{}'))
+
+test.each(Array.from({ length: 20 }, (_, i) => i))('each wait is between half and all of the exponential backoff (run %i)', async () => {
+    const http = new FakeHttp(rateLimitedFiveTimesThenOk())
+
+    await http.client().client.get('/')
+
+    expect(http.clock.sleeps).toHaveLength(5)
+    let backoff = 400
+    for (const sleep of http.clock.sleeps) {
+        expect(sleep).toBeGreaterThanOrEqual(backoff / 2)
+        expect(sleep).toBeLessThanOrEqual(backoff)
+        expect(Number.isInteger(sleep)).toBe(true)
+        backoff *= 2
+    }
+})
+
+test('a Retry-After header lengthens the wait', async () => {
+    const http = new FakeHttp(queue(rateLimited({ 'Retry-After': '7' }), json(200, '{}')))
+
+    await http.client().client.post('/')
+
+    expect(http.clock.sleeps).toEqual([7000])
+})
+
+test('a Retry-After header is capped at thirty seconds', async () => {
+    const http = new FakeHttp(queue(rateLimited({ 'Retry-After': '3600' }), json(200, '{}')))
+
+    await http.client().client.post('/')
+
+    expect(http.clock.sleeps).toEqual([30000])
+})
+
+test('an unparsable Retry-After header is ignored', async () => {
+    const http = new FakeHttp(queue(rateLimited({ 'Retry-After': 'soon' }), json(200, '{}')))
+
+    await http.client().client.post('/')
+
+    expect(http.clock.sleeps).toHaveLength(1)
+    expect(http.clock.sleeps[0]).toBeGreaterThanOrEqual(200)
+    expect(http.clock.sleeps[0]).toBeLessThanOrEqual(400)
+})
+
+test('gives up after maxRetries and rejects with the last 429', async () => {
+    const http = new FakeHttp(() => rateLimited())
+
+    const error = await http.client().setMaxRetries(2).client.get('/').catch(e => e)
+
+    expect(http.requests).toHaveLength(3)
+    expect(http.clock.sleeps).toHaveLength(2)
+    expect(error.errors[0].code).toBe('RATE_LIMIT_EXCEEDED')
+    expect(error.requestId).toBe('aRequestId')
+})
+
+test('stops retrying when the request is aborted during the wait, and rejects with the last 429', async () => {
+    const controller = new AbortController()
+    const http = new FakeHttp(() => rateLimited())
+    http.clock.beforeSleep = () => controller.abort()
+
+    const error = await http.client().client.get('/', { signal: controller.signal }).catch(e => e)
+
+    expect(error.errors[0].code).toBe('RATE_LIMIT_EXCEEDED')
+    expect(http.requests).toHaveLength(1)
+    expect(http.clock.sleeps).toEqual([])
+})
+
+test('a retry sends the client headers once', async () => {
+    const http = new FakeHttp(queue(rateLimited(), json(200, '{}')))
+
+    await http.client().client.get('/')
+
+    expect(http.sentHeader(2, 'X-Client-Lib')).toBe('js')
+})
+
+test('aborting the request ends a real wait early', async () => {
+    const controller = new AbortController()
+    const http = new FakeHttp(() => rateLimited({ 'Retry-After': '30' }))
+    const client = http.client()
+    client._retryClock = systemRetryClock
+    const start = Date.now()
+    setTimeout(() => controller.abort(), 50)
+
+    const error = await client.client.get('/', { signal: controller.signal }).catch(e => e)
+
+    expect(error.errors[0].code).toBe('RATE_LIMIT_EXCEEDED')
+    expect(Date.now() - start).toBeLessThan(5000)
+})

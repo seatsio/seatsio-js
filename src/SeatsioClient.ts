@@ -1,4 +1,4 @@
-import axios, { Axios, type AxiosRequestConfig, type RawAxiosRequestHeaders } from 'axios'
+import axios, { Axios, AxiosHeaders, type AxiosRequestConfig, type RawAxiosRequestHeaders } from 'axios'
 import { Accounts } from './Accounts/Accounts.js'
 import { Charts } from './Charts/Charts.js'
 import { errorResponseHandler } from './errorInterceptor.js'
@@ -12,8 +12,10 @@ import { UsageReports } from './Reports/UsageReports.js'
 import { Seasons } from './Seasons/Seasons.js'
 import { TicketBuyers } from './TicketBuyers/TicketBuyers.js'
 import { Workspaces } from './Workspaces/Workspaces.js'
+import { type RetryClock, systemRetryClock } from './utilities/RetryClock.js'
 
 const TEN_SECONDS = 10000
+const MAX_RETRY_AFTER_MS = 30000
 
 export class SeatsioClient {
     accounts: Accounts
@@ -30,13 +32,15 @@ export class SeatsioClient {
     workspaces: Workspaces
     eventLog: EventLog
     ticketBuyers: TicketBuyers
+    /** @internal Lets tests replace the waits between retries. */
+    _retryClock: RetryClock = systemRetryClock
 
     constructor (region: Region, secretKey: string, workspaceKey: string | undefined = undefined, extraHeaders: RawAxiosRequestHeaders = {}) {
         this.client = axios.create(this._axiosConfig(region.url, secretKey, workspaceKey, extraHeaders))
 
         this._setupRequestListenerInterceptors()
         this.setMaxRetries(5)
-        this.client.interceptors.response.use((response: any) => response, exponentialBackoffInterceptor(this.client))
+        this.client.interceptors.response.use((response: any) => response, exponentialBackoffInterceptor(this.client, () => this._retryClock))
         this.errInterceptor = this.client.interceptors.response.use((response: any) => response, errorResponseHandler)
 
         this.charts = new Charts(this.client)
@@ -112,28 +116,38 @@ export class SeatsioClient {
     }
 }
 
-function exponentialBackoffInterceptor (axios: any) {
-    return (error: any) => {
+function exponentialBackoffInterceptor (axios: any, clock: () => RetryClock) {
+    return async (error: any) => {
         if (error.response?.status !== 429) {
-            return Promise.reject(error)
+            throw error
         }
 
         const config = error.config
         if (!config) {
-            return Promise.reject(error)
+            throw error
         }
 
-        config.__retryCount = config.__retryCount || 0
-        if (config.__retryCount >= axios.maxRetries) {
-            return Promise.reject(error)
+        const retryCount = config.__retryCount || 0
+        if (retryCount >= axios.maxRetries) {
+            throw error
         }
 
-        const backoff = new Promise<void>(resolve => {
-            const waitTime = Math.pow(2, config.__retryCount + 2) * 100
-            config.__retryCount++
-            setTimeout(() => resolve(), waitTime)
-        })
-
-        return backoff.then(() => axios.request(config))
+        const backoff = Math.pow(2, retryCount + 2) * 100
+        const jittered = backoff / 2 + Math.floor(Math.random() * (backoff / 2 + 1))
+        try {
+            await clock().sleep(Math.max(jittered, retryAfterMs(error.response)), config.signal)
+        } catch {
+            throw error
+        }
+        config.__retryCount = retryCount + 1
+        return axios.request(config)
     }
+}
+
+function retryAfterMs (response: any) {
+    const value = AxiosHeaders.from(response.headers ?? {}).get('Retry-After')
+    if (typeof value !== 'string' || !/^\d+$/.test(value.trim())) {
+        return 0
+    }
+    return Math.min(Number(value.trim()) * 1000, MAX_RETRY_AFTER_MS)
 }

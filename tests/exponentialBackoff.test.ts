@@ -11,7 +11,8 @@ test('aborts eventually if server keeps returning 429', async () => {
     } catch (e) {
         expect(String(e)).toContain('/status/429 resulted in 429')
         const waitTime = new Date().getTime() - start.getTime()
-        expect(waitTime).toBeGreaterThan(10000)
+        // 5 retries; each waits between half and all of 400, 800, 1600, 3200 and 6400 ms (jitter), so 6200 to 12400 ms in total
+        expect(waitTime).toBeGreaterThanOrEqual(6200)
         expect(waitTime).toBeLessThan(25000)
     }
 })
