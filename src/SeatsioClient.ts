@@ -145,8 +145,7 @@ export class SeatsioClient {
         client.setMaxRetries((this.client as any).maxRetries)
         client.requestListener = this.requestListener
         client._retryClock = this._retryClock
-        client.client.defaults.timeout = this.client.defaults.timeout
-        client.client.defaults.adapter = this.client.defaults.adapter
+        Object.assign(client.client.defaults, this.client.defaults, { headers: copyOfHeaders(this.client.defaults.headers) })
         return client
     }
 
@@ -186,10 +185,13 @@ function exponentialBackoffInterceptor (axios: any, clock: () => RetryClock) {
             throw error
         }
         const wait = Math.min(Math.max(jittered, retryAfter), remaining)
+        const cancellation = cancellationOf(config)
         try {
-            await clock().sleep(wait, config.signal)
+            await clock().sleep(wait, cancellation.signal)
         } catch {
             throw error
+        } finally {
+            cancellation.release()
         }
         config.__retryCount = retryCount + 1
         config.__retryWaitMs = waited + wait
@@ -203,4 +205,35 @@ function retryAfterMs (response: any) {
         return 0
     }
     return Number(value.trim()) * 1000
+}
+
+function cancellationOf (config: any): { signal?: AbortSignal, release: () => void } {
+    const token = config.cancelToken
+    if (!token) {
+        return { signal: config.signal, release: () => {} }
+    }
+    const controller = new AbortController()
+    const abort = (reason: any) => controller.abort(reason)
+    const abortWithSignalReason = () => abort(config.signal.reason)
+    token.subscribe(abort)
+    if (config.signal?.aborted) {
+        abortWithSignalReason()
+    } else {
+        config.signal?.addEventListener('abort', abortWithSignalReason, { once: true })
+    }
+    return {
+        signal: controller.signal,
+        release: () => {
+            token.unsubscribe(abort)
+            config.signal?.removeEventListener('abort', abortWithSignalReason)
+        }
+    }
+}
+
+function copyOfHeaders (headers: any) {
+    const copy: any = {}
+    for (const [name, value] of Object.entries(headers)) {
+        copy[name] = value !== null && typeof value === 'object' ? { ...value } : value
+    }
+    return copy
 }

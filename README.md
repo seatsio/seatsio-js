@@ -340,7 +340,7 @@ A `409` response with error code `IDEMPOTENCY_KEY_IN_USE` means the server is st
 
 You can also supply your own key with `withIdempotencyKey(key)`. It must be a v4 UUID (`crypto.randomUUID()` gives you one), otherwise `withIdempotencyKey()` throws an error.
 
-The client that `withIdempotencyKey()` returns has the workspace key, extra headers, maximum retries, request listener, timeout and adapter of the client it was made from. Interceptors you added to `client.client` are not copied. It is always a plain `SeatsioClient`: if you call `withIdempotencyKey()` on a subclass of `SeatsioClient`, the fields and methods that the subclass adds are not there.
+The client that `withIdempotencyKey()` returns has the workspace key, extra headers, maximum retries and request listener of the client it was made from, and a copy of the axios defaults of its `client.client` (such as `timeout`, `adapter`, `proxy`, `httpsAgent` and `headers`). Interceptors you added to `client.client` are not copied. It is always a plain `SeatsioClient`: if you call `withIdempotencyKey()` on a subclass of `SeatsioClient`, the fields and methods that the subclass adds are not there.
 
 ## Rate limiting - exponential backoff
 

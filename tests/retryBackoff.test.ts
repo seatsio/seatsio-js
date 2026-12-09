@@ -1,3 +1,4 @@
+import axios from 'axios'
 import { systemRetryClock } from '../src/utilities/RetryClock.js'
 import { FakeHttp, json, queue, rateLimited } from './support/fakeHttp.js'
 
@@ -142,6 +143,21 @@ test('aborting the request ends a real wait early', async () => {
     const error = await client.client.get('/', { signal: controller.signal }).catch(e => e)
 
     expect(error.errors[0].code).toBe('RATE_LIMIT_EXCEEDED')
+    expect(Date.now() - start).toBeLessThan(5000)
+})
+
+test('cancelling the request with a cancel token ends a real wait early', async () => {
+    const source = axios.CancelToken.source()
+    const http = new FakeHttp(() => rateLimited({ 'Retry-After': '30' }))
+    const client = http.client()
+    client._retryClock = systemRetryClock
+    const start = Date.now()
+    setTimeout(() => source.cancel(), 50)
+
+    const error = await client.client.get('/', { cancelToken: source.token }).catch(e => e)
+
+    expect(error.errors[0].code).toBe('RATE_LIMIT_EXCEEDED')
+    expect(http.requests).toHaveLength(1)
     expect(Date.now() - start).toBeLessThan(5000)
 })
 

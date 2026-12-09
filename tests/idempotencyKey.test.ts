@@ -86,6 +86,31 @@ test('a client made with a supplied key keeps the timeout and adapter of the cli
     expect(http.sentHeader(1, 'Idempotency-Key')).toBe(key)
 })
 
+test('a client made with a supplied key keeps the other axios defaults of the client it was made from', async () => {
+    const http = new FakeHttp(queue(json(200, '{}')))
+    const client = http.client()
+    class FakeAgent {}
+    const agent = new FakeAgent()
+    client.client.defaults.httpsAgent = agent
+    client.client.defaults.maxRedirects = 0
+    client.client.defaults.headers.common['X-Custom'] = 'aCustomValue'
+
+    await client.withIdempotencyKey(crypto.randomUUID()).client.post('/', {})
+
+    expect(http.requests[0].httpsAgent).toBe(agent)
+    expect(http.requests[0].maxRedirects).toBe(0)
+    expect(http.sentHeader(1, 'X-Custom')).toBe('aCustomValue')
+})
+
+test('changing the headers of a client made with a supplied key leaves the client it was made from alone', async () => {
+    const client = new FakeHttp(queue()).client()
+
+    const withKey = client.withIdempotencyKey(crypto.randomUUID())
+    withKey.client.defaults.headers.common['X-Custom'] = 'aCustomValue'
+
+    expect(client.client.defaults.headers.common['X-Custom']).toBeUndefined()
+})
+
 test('a client made with a supplied key sends the workspace key and extra headers of the client it was made from', async () => {
     const client = new SeatsioClient(new Region(getConfig().httpbinUrl), 'someSecretKey', 'aWorkspaceKey', { 'X-Extra-Header': 'anExtraValue' })
 
