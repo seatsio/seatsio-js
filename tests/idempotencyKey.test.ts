@@ -3,8 +3,7 @@ import { Region } from '../src/Region.js'
 import { SeatsioClient } from '../src/SeatsioClient.js'
 import { FakeHttp, type FakeReply, json, queue, rateLimited } from './support/fakeHttp.js'
 import { getConfig } from './support/testEnvironment.js'
-
-const UUID_V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
+import { UUID_V4 } from './support/uuid.js'
 
 function httpbinClient () {
     return new SeatsioClient(new Region(getConfig().httpbinUrl), 'someSecretKey')
@@ -74,6 +73,19 @@ test('a client made with a supplied key keeps the settings of the client it was 
     expect(withKey._retryClock).toBe(client._retryClock)
 })
 
+test('a client made with a supplied key keeps the timeout and adapter of the client it was made from', async () => {
+    const http = new FakeHttp(queue(json(200, '{}')))
+    const client = http.client()
+    client.client.defaults.timeout = 60000
+    const key = crypto.randomUUID()
+
+    const withKey = client.withIdempotencyKey(key)
+    await withKey.client.post('/', {})
+
+    expect(withKey.client.defaults.timeout).toBe(60000)
+    expect(http.sentHeader(1, 'Idempotency-Key')).toBe(key)
+})
+
 test('a client made with a supplied key sends the workspace key and extra headers of the client it was made from', async () => {
     const client = new SeatsioClient(new Region(getConfig().httpbinUrl), 'someSecretKey', 'aWorkspaceKey', { 'X-Extra-Header': 'anExtraValue' })
 
@@ -124,6 +136,8 @@ test('failed requests expose their idempotency key', async () => {
 test('connection failures expose their idempotency key', async () => {
     const error = await unreachableClient().client.post('/anything', {}).catch(e => e)
     expect(error.idempotencyKey).toMatch(UUID_V4)
+    expect(error.isAxiosError).toBe(true)
+    expect(error.response).toBeUndefined()
 })
 
 test('connection failures of gets have no key', async () => {
@@ -165,6 +179,16 @@ test('an error response without a body to a write keeps its message', async () =
 
     expect(error).toBeInstanceOf(Error)
     expect(error.message).toBe('post /events resulted in 500 error')
+})
+
+test('an error response without a body but with a status text to a write keeps its message', async () => {
+    const http = new FakeHttp(queue({ status: 500, statusText: 'Internal Server Error' }))
+
+    const error = await http.client().client.post('/events', {}).catch(e => e)
+
+    expect(error).toBeInstanceOf(Error)
+    expect(error.message).toBe('post /events resulted in 500 Internal Server Error error')
+    expect(error.idempotencyKey).toBe(http.sentHeader(1, 'Idempotency-Key'))
 })
 
 test('retries after a 429 send the same key', async () => {

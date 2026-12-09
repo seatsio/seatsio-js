@@ -44,6 +44,16 @@ test('a Retry-After header is capped at thirty seconds', async () => {
     expect(http.clock.sleeps).toEqual([30000])
 })
 
+test('the waits of one request add up to at most sixty seconds', async () => {
+    const http = new FakeHttp(() => rateLimited({ 'Retry-After': '25' }))
+
+    const error = await http.client().client.post('/').catch(e => e)
+
+    expect(http.clock.sleeps).toEqual([25000, 25000, 10000])
+    expect(http.requests).toHaveLength(4)
+    expect(error.errors[0].code).toBe('RATE_LIMIT_EXCEEDED')
+})
+
 test('an unparsable Retry-After header is ignored', async () => {
     const http = new FakeHttp(queue(rateLimited({ 'Retry-After': 'soon' }), json(200, '{}')))
 

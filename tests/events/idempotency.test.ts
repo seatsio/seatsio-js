@@ -1,7 +1,6 @@
 import { TestUtils } from '../testUtils.js'
 import { CreateEventParams } from '../../src/Events/CreateEventParams.js'
-
-const UUID_V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
+import { UUID_V4 } from '../support/uuid.js'
 
 async function companyWithIdempotency (enabled: boolean) {
     const { client, user } = await TestUtils.createTestUserAndClient(enabled ? { idempotencyEnabled: true } : {})

@@ -5,6 +5,7 @@ import type { RetryClock } from '../../src/utilities/RetryClock.js'
 
 export interface FakeReply {
     status: number
+    statusText?: string
     body?: string
     headers?: Record<string, string>
 }
@@ -69,7 +70,7 @@ export class FakeHttp {
         const response = {
             data: reply.body ?? '',
             status: reply.status,
-            statusText: '',
+            statusText: reply.statusText ?? '',
             headers: new AxiosHeaders(reply.headers ?? {}),
             config,
             request: {}

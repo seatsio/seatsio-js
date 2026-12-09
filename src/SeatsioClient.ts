@@ -14,13 +14,13 @@ import { TicketBuyers } from './TicketBuyers/TicketBuyers.js'
 import { Workspaces } from './Workspaces/Workspaces.js'
 import { type RetryClock, systemRetryClock } from './utilities/RetryClock.js'
 import { uuidV4 } from './utilities/uuidV4.js'
+import { IDEMPOTENCY_KEY_HEADER } from './utilities/idempotencyKeyHeader.js'
 
 const TEN_SECONDS = 10000
 const MAX_RETRY_AFTER_MS = 30000
+const MAX_TOTAL_RETRY_WAIT_MS = 60000
 const SAFE_METHODS = ['get', 'head', 'options', 'trace']
 const UUID_V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
-
-export const IDEMPOTENCY_KEY_HEADER = 'Idempotency-Key'
 
 export class SeatsioClient {
     accounts: Accounts
@@ -145,6 +145,8 @@ export class SeatsioClient {
         client.setMaxRetries((this.client as any).maxRetries)
         client.requestListener = this.requestListener
         client._retryClock = this._retryClock
+        client.client.defaults.timeout = this.client.defaults.timeout
+        client.client.defaults.adapter = this.client.defaults.adapter
         return client
     }
 
@@ -171,14 +173,22 @@ function exponentialBackoffInterceptor (axios: any, clock: () => RetryClock) {
             throw error
         }
 
+        const waited = config.__retryWaitMs || 0
+        const remaining = MAX_TOTAL_RETRY_WAIT_MS - waited
+        if (remaining <= 0) {
+            throw error
+        }
+
         const backoff = Math.pow(2, retryCount + 2) * 100
         const jittered = backoff / 2 + Math.floor(Math.random() * (backoff / 2 + 1))
+        const wait = Math.min(Math.max(jittered, retryAfterMs(error.response)), remaining)
         try {
-            await clock().sleep(Math.max(jittered, retryAfterMs(error.response)), config.signal)
+            await clock().sleep(wait, config.signal)
         } catch {
             throw error
         }
         config.__retryCount = retryCount + 1
+        config.__retryWaitMs = waited + wait
         return axios.request(config)
     }
 }
