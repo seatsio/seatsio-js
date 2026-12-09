@@ -1,3 +1,4 @@
+import { vi } from 'vitest'
 import { Region } from '../src/Region.js'
 import { SeatsioClient } from '../src/SeatsioClient.js'
 import { FakeHttp, type FakeReply, json, queue, rateLimited } from './support/fakeHttp.js'
@@ -13,9 +14,13 @@ function unreachableClient () {
     return new SeatsioClient(new Region('http://localhost:1'), 'someSecretKey').setMaxRetries(0)
 }
 
-function sentIdempotencyKey (response: any) {
-    const stringFromHttpbinOrArrayFromHttpbingo = response.data.headers['Idempotency-Key']
+function sentHeader (response: any, name: string) {
+    const stringFromHttpbinOrArrayFromHttpbingo = response.data.headers[name]
     return Array.isArray(stringFromHttpbinOrArrayFromHttpbingo) ? stringFromHttpbinOrArrayFromHttpbingo[0] : stringFromHttpbinOrArrayFromHttpbingo
+}
+
+function sentIdempotencyKey (response: any) {
+    return sentHeader(response, 'Idempotency-Key')
 }
 
 test('posts get an idempotency key', async () => {
@@ -64,10 +69,40 @@ test('a client made with a supplied key keeps the settings of the client it was 
 
     const withKey = client.withIdempotencyKey(crypto.randomUUID())
 
-    // @ts-ignore
-    expect(withKey.client.maxRetries).toBe(2)
+    expect((withKey.client as any).maxRetries).toBe(2)
     expect(withKey.requestListener).toBe(listener)
     expect(withKey._retryClock).toBe(client._retryClock)
+})
+
+test('a client made with a supplied key sends the workspace key and extra headers of the client it was made from', async () => {
+    const client = new SeatsioClient(new Region(getConfig().httpbinUrl), 'someSecretKey', 'aWorkspaceKey', { 'X-Extra-Header': 'anExtraValue' })
+
+    const response = await client.withIdempotencyKey(crypto.randomUUID()).client.post('/anything', {})
+
+    expect(sentHeader(response, 'X-Workspace-Key')).toBe('aWorkspaceKey')
+    expect(sentHeader(response, 'X-Extra-Header')).toBe('anExtraValue')
+})
+
+test.each([
+    ['Idempotency-Key'],
+    ['idempotency-key']
+])('an extra header %s is rejected', (name: string) => {
+    expect(() => new SeatsioClient(new Region(getConfig().httpbinUrl), 'someSecretKey', undefined, { [name]: crypto.randomUUID() }))
+        .toThrow('withIdempotencyKey')
+})
+
+test('writes get a v4 key when crypto.randomUUID is not available', async () => {
+    const getRandomValues = crypto.getRandomValues.bind(crypto)
+    vi.stubGlobal('crypto', { getRandomValues })
+    try {
+        const http = new FakeHttp(queue(json(200, '{}')))
+
+        await http.client().client.post('/', {})
+
+        expect(http.sentHeader(1, 'Idempotency-Key')).toMatch(UUID_V4)
+    } finally {
+        vi.unstubAllGlobals()
+    }
 })
 
 test.each([

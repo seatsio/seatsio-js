@@ -26,6 +26,16 @@ test('a Retry-After header lengthens the wait', async () => {
     expect(http.clock.sleeps).toEqual([7000])
 })
 
+test('a Retry-After header shorter than the backoff does not shorten the wait', async () => {
+    const http = new FakeHttp(queue(rateLimited(), rateLimited(), rateLimited(), rateLimited({ 'Retry-After': '1' }), json(200, '{}')))
+
+    await http.client().client.post('/')
+
+    expect(http.clock.sleeps).toHaveLength(4)
+    expect(http.clock.sleeps[3]).toBeGreaterThanOrEqual(1600)
+    expect(http.clock.sleeps[3]).toBeLessThanOrEqual(3200)
+})
+
 test('a Retry-After header is capped at thirty seconds', async () => {
     const http = new FakeHttp(queue(rateLimited({ 'Retry-After': '3600' }), json(200, '{}')))
 

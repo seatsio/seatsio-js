@@ -13,6 +13,7 @@ import { Seasons } from './Seasons/Seasons.js'
 import { TicketBuyers } from './TicketBuyers/TicketBuyers.js'
 import { Workspaces } from './Workspaces/Workspaces.js'
 import { type RetryClock, systemRetryClock } from './utilities/RetryClock.js'
+import { uuidV4 } from './utilities/uuidV4.js'
 
 const TEN_SECONDS = 10000
 const MAX_RETRY_AFTER_MS = 30000
@@ -36,7 +37,6 @@ export class SeatsioClient {
     workspaces: Workspaces
     eventLog: EventLog
     ticketBuyers: TicketBuyers
-    /** @internal Lets tests replace the waits between retries. */
     _retryClock: RetryClock = systemRetryClock
 
     private readonly region: Region
@@ -46,6 +46,9 @@ export class SeatsioClient {
     private idempotencyKey: string | undefined
 
     constructor (region: Region, secretKey: string, workspaceKey: string | undefined = undefined, extraHeaders: RawAxiosRequestHeaders = {}) {
+        if (Object.keys(extraHeaders).some(name => name.toLowerCase() === IDEMPOTENCY_KEY_HEADER.toLowerCase())) {
+            throw new Error(`Don't pass ${IDEMPOTENCY_KEY_HEADER} in extraHeaders; use withIdempotencyKey() to supply a key`)
+        }
         this.region = region
         this.secretKey = secretKey
         this.workspaceKey = workspaceKey
@@ -97,7 +100,7 @@ export class SeatsioClient {
     _setupIdempotencyKeyInterceptor () {
         this.client.interceptors.request.use((config: any) => {
             if (!SAFE_METHODS.includes(config.method?.toLowerCase()) && !config.headers.has(IDEMPOTENCY_KEY_HEADER)) {
-                config.headers.set(IDEMPOTENCY_KEY_HEADER, this.idempotencyKey ?? crypto.randomUUID())
+                config.headers.set(IDEMPOTENCY_KEY_HEADER, this.idempotencyKey ?? uuidV4())
             }
             return config
         })
@@ -133,18 +136,13 @@ export class SeatsioClient {
         return this
     }
 
-    /**
-     * A client that sends `idempotencyKey` with every POST and DELETE, with the same settings as this one.
-     * Use it for one operation only. Throws an error unless the key is a v4 UUID.
-     */
     withIdempotencyKey (idempotencyKey: string): SeatsioClient {
         if (typeof idempotencyKey !== 'string' || !UUID_V4.test(idempotencyKey)) {
             throw new Error(`Idempotency key ${idempotencyKey} is not a v4 UUID`)
         }
         const client = new SeatsioClient(this.region, this.secretKey, this.workspaceKey, this.extraHeaders)
         client.idempotencyKey = idempotencyKey
-        // @ts-ignore
-        client.setMaxRetries(this.client.maxRetries)
+        client.setMaxRetries((this.client as any).maxRetries)
         client.requestListener = this.requestListener
         client._retryClock = this._retryClock
         return client

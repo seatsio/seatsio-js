@@ -2,6 +2,8 @@ import { Region } from '../src/Region.js'
 import { SeatsioClient } from '../src/SeatsioClient.js'
 import { getConfig } from './support/testEnvironment.js'
 
+const SHORTEST_TOTAL_JITTERED_BACKOFF = [400, 800, 1600, 3200, 6400].reduce((total, backoff) => total + backoff / 2, 0)
+
 test('aborts eventually if server keeps returning 429', async () => {
     const client = new SeatsioClient(new Region(getConfig().httpbinUrl), 'someSecretKey')
     const start = new Date()
@@ -11,8 +13,7 @@ test('aborts eventually if server keeps returning 429', async () => {
     } catch (e) {
         expect(String(e)).toContain('/status/429 resulted in 429')
         const waitTime = new Date().getTime() - start.getTime()
-        // 5 retries; each waits between half and all of 400, 800, 1600, 3200 and 6400 ms (jitter), so 6200 to 12400 ms in total
-        expect(waitTime).toBeGreaterThanOrEqual(6200)
+        expect(waitTime).toBeGreaterThanOrEqual(SHORTEST_TOTAL_JITTERED_BACKOFF)
         expect(waitTime).toBeLessThan(25000)
     }
 })

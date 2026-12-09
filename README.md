@@ -329,6 +329,7 @@ try {
 - Only do this if idempotency is enabled for your company. Otherwise the retry may execute the operation a second time.
 - Retry within 5 minutes. After 10 minutes the server has forgotten the key, and a retry executes the operation again.
 - Use a key for one operation only, and send the same request with it. A different request with the same key is rejected.
+- Don't send two requests with the same key at the same time.
 
 You can also supply your own key with `withIdempotencyKey(key)`. It must be a v4 UUID (`crypto.randomUUID()` gives you one), otherwise `withIdempotencyKey()` throws an error.
 
