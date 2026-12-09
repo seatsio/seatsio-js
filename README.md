@@ -319,7 +319,7 @@ Every `POST` and `DELETE` request is sent with an `Idempotency-Key` header, a v4
 If a request fails, the error contains the key in `idempotencyKey`. If you don't know whether the request was executed, you can send it again with the same key. That is the case when the connection was lost before the response arrived, or when the response is a server error (a `5xx` status, for example a `502` from a proxy while the server was still working on the request):
 
 ```js
-const outcomeIsUnknown = e => (e.isAxiosError && !e.response) || e.status >= 500
+const outcomeIsUnknown = e => (e.isAxiosError && !e.response) || e.status >= 500 || e.errors?.[0]?.code === 'IDEMPOTENCY_KEY_IN_USE'
 
 try {
     await client.events.create(chartKey)
@@ -331,7 +331,7 @@ try {
 }
 ```
 
-Don't resend a request that got a `4xx` response, such as a validation error: the server has already decided on it.
+A `409` response with error code `IDEMPOTENCY_KEY_IN_USE` means the server is still working on an earlier request with the same key, so the outcome is still unknown: wait a few seconds and send the request again with the same key. Don't resend a request that got any other `4xx` response, such as a validation error: the server has already decided on it.
 
 - Only do this if idempotency is enabled for your company. Otherwise the retry may execute the operation a second time.
 - Retry within 5 minutes. After 10 minutes the server has forgotten the key, and a retry executes the operation again.
@@ -346,7 +346,7 @@ The client that `withIdempotencyKey()` returns has the workspace key, extra head
 
 This library supports [exponential backoff](https://en.wikipedia.org/wiki/Exponential_backoff).
 
-When you send too many concurrent requests, the server returns an error `429 - Too Many Requests`. The client reacts to this by waiting for a while, and then retrying the request. The wait grows exponentially and is randomized (jitter) so that concurrent clients don't retry in lockstep. When the response has a `Retry-After` header in seconds, the client waits at least that long (at most 30 seconds). In a browser, the client can only read `Retry-After` when the server lists it in `Access-Control-Expose-Headers`; otherwise it uses the backoff alone.
+When you send too many concurrent requests, the server returns an error `429 - Too Many Requests`. The client reacts to this by waiting for a while, and then retrying the request. The wait grows exponentially and is randomized (jitter) so that concurrent clients don't retry in lockstep. When the response has a `Retry-After` header in seconds, the client waits at least that long. When `Retry-After` asks for more than 30 seconds (a daily limit can ask for hours), the client doesn't retry and rejects with the `429` at once. In a browser, the client can only read `Retry-After` when the server lists it in `Access-Control-Expose-Headers`; otherwise it uses the backoff alone.
 If the request still fails with an error `429`, it waits a little longer, and try again. By default this happens 5 times, before giving up (after 6 to 12 seconds of waiting, unless `Retry-After` asks for longer). A request never waits more than 60 seconds in total: when that is used up, or when `Retry-After` asks for longer than what is left of it, the client gives up even if retries are left.
 
 To change the maximum number of retries, create the `SeatsioClient` as follows:

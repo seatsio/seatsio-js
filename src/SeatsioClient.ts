@@ -182,7 +182,7 @@ function exponentialBackoffInterceptor (axios: any, clock: () => RetryClock) {
         const backoff = Math.pow(2, retryCount + 2) * 100
         const jittered = backoff / 2 + Math.floor(Math.random() * (backoff / 2 + 1))
         const retryAfter = retryAfterMs(error.response)
-        if (retryAfter > remaining) {
+        if (retryAfter > MAX_RETRY_AFTER_MS || retryAfter > remaining) {
             throw error
         }
         const wait = Math.min(Math.max(jittered, retryAfter), remaining)
@@ -202,5 +202,5 @@ function retryAfterMs (response: any) {
     if (typeof value !== 'string' || !/^\d+$/.test(value.trim())) {
         return 0
     }
-    return Math.min(Number(value.trim()) * 1000, MAX_RETRY_AFTER_MS)
+    return Number(value.trim()) * 1000
 }

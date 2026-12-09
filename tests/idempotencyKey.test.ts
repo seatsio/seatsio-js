@@ -216,12 +216,13 @@ test('a gateway error page to a write is an Error with the HTTP status', async (
     expect(error.status).toBe(502)
 })
 
-const outcomeIsUnknown = (e: any) => (e.isAxiosError && !e.response) || e.status >= 500
+const outcomeIsUnknown = (e: any) => (e.isAxiosError && !e.response) || e.status >= 500 || e.errors?.[0]?.code === 'IDEMPOTENCY_KEY_IN_USE'
 
 test.each([
     ['a gateway error page', { status: 502, body: '<html>Bad Gateway</html>', headers: { 'Content-Type': 'text/html' } }],
     ['a server error with a body', json(500, '{"errors": [], "status": 500}')],
-    ['a server error without a body', { status: 504 }]
+    ['a server error without a body', { status: 504 }],
+    ['a key still in use', json(409, '{"errors": [{"code": "IDEMPOTENCY_KEY_IN_USE", "message": "A request with this Idempotency-Key is still being processed"}], "status": 409}')]
 ] as [string, FakeReply][])('the README check counts %s to a write as an unknown outcome', async (_, reply) => {
     const http = new FakeHttp(queue(reply))
 
@@ -238,7 +239,8 @@ test('the README check counts a connection failure of a write as an unknown outc
 
 test.each([
     ['a validation error', json(400, '{"errors": [{"code": "EVENT_NOT_FOUND", "message": "EVENT_NOT_FOUND"}], "status": 400}')],
-    ['a client error without a body', { status: 404 }]
+    ['a client error without a body', { status: 404 }],
+    ['another conflict', json(409, '{"errors": [{"code": "IDEMPOTENCY_KEY_REUSED", "message": "IDEMPOTENCY_KEY_REUSED"}], "status": 409}')]
 ] as [string, FakeReply][])('the README check counts %s to a write as a known outcome', async (_, reply) => {
     const http = new FakeHttp(queue(reply))
 

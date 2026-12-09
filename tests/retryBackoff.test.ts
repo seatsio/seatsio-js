@@ -36,12 +36,22 @@ test('a Retry-After header shorter than the backoff does not shorten the wait', 
     expect(http.clock.sleeps[3]).toBeLessThanOrEqual(3200)
 })
 
-test('a Retry-After header is capped at thirty seconds', async () => {
-    const http = new FakeHttp(queue(rateLimited({ 'Retry-After': '3600' }), json(200, '{}')))
+test('a Retry-After header of thirty seconds is waited for', async () => {
+    const http = new FakeHttp(queue(rateLimited({ 'Retry-After': '30' }), json(200, '{}')))
 
     await http.client().client.post('/')
 
     expect(http.clock.sleeps).toEqual([30000])
+})
+
+test('gives up at once when Retry-After asks for more than thirty seconds', async () => {
+    const http = new FakeHttp(() => rateLimited({ 'Retry-After': '3600' }))
+
+    const error = await http.client().client.post('/').catch(e => e)
+
+    expect(http.clock.sleeps).toEqual([])
+    expect(http.requests).toHaveLength(1)
+    expect(error.errors[0].code).toBe('RATE_LIMIT_EXCEEDED')
 })
 
 test('the waits of one request add up to at most sixty seconds', async () => {
@@ -51,6 +61,22 @@ test('the waits of one request add up to at most sixty seconds', async () => {
 
     expect(http.clock.sleeps).toEqual([20000, 20000, 20000])
     expect(http.requests).toHaveLength(4)
+    expect(error.errors[0].code).toBe('RATE_LIMIT_EXCEEDED')
+})
+
+test('the last wait is cut short so that the waits add up to sixty seconds', async () => {
+    const http = new FakeHttp(queue(
+        rateLimited({ 'Retry-After': '20' }),
+        rateLimited({ 'Retry-After': '20' }),
+        rateLimited({ 'Retry-After': '15' }),
+        rateLimited({ 'Retry-After': '4' }),
+        rateLimited(),
+        rateLimited()
+    ))
+
+    const error = await http.client().client.post('/').catch(e => e)
+
+    expect(http.clock.sleeps).toEqual([20000, 20000, 15000, 4000, 1000])
     expect(error.errors[0].code).toBe('RATE_LIMIT_EXCEEDED')
 })
 
