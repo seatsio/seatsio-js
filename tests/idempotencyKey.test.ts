@@ -196,6 +196,55 @@ test.each(errorResponses)('an error response with %s to a get has no key and kee
 
     expect(error.idempotencyKey).toBeUndefined()
     expect(error instanceof Error).toBe(false)
+    expect(error.status).toBeUndefined()
+})
+
+test.each(errorResponses)('an error response with %s to a write has the HTTP status', async (_, reply) => {
+    const http = new FakeHttp(queue(reply))
+
+    const error = await http.client().client.post('/', {}).catch(e => e)
+
+    expect(error.status).toBe(reply.status)
+})
+
+test('a gateway error page to a write is an Error with the HTTP status', async () => {
+    const http = new FakeHttp(queue({ status: 502, statusText: 'Bad Gateway', body: '<html>Bad Gateway</html>', headers: { 'Content-Type': 'text/html' } }))
+
+    const error = await http.client().client.post('/events', {}).catch(e => e)
+
+    expect(error).toBeInstanceOf(Error)
+    expect(error.status).toBe(502)
+})
+
+const outcomeIsUnknown = (e: any) => (e.isAxiosError && !e.response) || e.status >= 500
+
+test.each([
+    ['a gateway error page', { status: 502, body: '<html>Bad Gateway</html>', headers: { 'Content-Type': 'text/html' } }],
+    ['a server error with a body', json(500, '{"errors": [], "status": 500}')],
+    ['a server error without a body', { status: 504 }]
+] as [string, FakeReply][])('the README check counts %s to a write as an unknown outcome', async (_, reply) => {
+    const http = new FakeHttp(queue(reply))
+
+    const error = await http.client().client.post('/', {}).catch(e => e)
+
+    expect(outcomeIsUnknown(error)).toBe(true)
+})
+
+test('the README check counts a connection failure of a write as an unknown outcome', async () => {
+    const error = await unreachableClient().client.post('/anything', {}).catch(e => e)
+
+    expect(outcomeIsUnknown(error)).toBe(true)
+})
+
+test.each([
+    ['a validation error', json(400, '{"errors": [{"code": "EVENT_NOT_FOUND", "message": "EVENT_NOT_FOUND"}], "status": 400}')],
+    ['a client error without a body', { status: 404 }]
+] as [string, FakeReply][])('the README check counts %s to a write as a known outcome', async (_, reply) => {
+    const http = new FakeHttp(queue(reply))
+
+    const error = await http.client().client.post('/', {}).catch(e => e)
+
+    expect(outcomeIsUnknown(error)).toBe(false)
 })
 
 test('an error response without a body to a write keeps its message', async () => {
