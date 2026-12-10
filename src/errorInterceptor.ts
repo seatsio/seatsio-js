@@ -1,5 +1,6 @@
 import { AxiosHeaders } from 'axios'
 import { IDEMPOTENCY_KEY_HEADER } from './utilities/idempotencyKeyHeader.js'
+import { errorStatus } from './utilities/attempts.js'
 
 export function errorResponseHandler (e: any) {
     const idempotencyKey = idempotencyKeyOf(e)
@@ -8,14 +9,17 @@ export function errorResponseHandler (e: any) {
     }
     const rejection = asObject(rejectionOf(e))
     rejection.idempotencyKey = idempotencyKey
-    if (typeof e.response !== 'undefined') {
-        rejection.status = e.response.status
+    rejection.outcomeIsUnknown = e.config.__outcomeIsUnknown === true
+    const status = errorStatus(e)
+    if (status !== undefined) {
+        rejection.status = status
     }
     return Promise.reject(rejection)
 }
 
 function rejectionOf (e: any) {
-    if (typeof e.response === 'undefined') {
+    if (typeof e.response === 'undefined' || errorStatus(e) === undefined) {
+        // No response, or one whose body was lost
         return e
     }
     if (typeof e.response.data !== 'undefined' && e.response.data) {

@@ -2,7 +2,7 @@ import { vi } from 'vitest'
 import { Region } from '../src/Region.js'
 import { SeatsioClient } from '../src/SeatsioClient.js'
 import { FakeHttp, type FakeReply, json, queue, rateLimited } from './support/fakeHttp.js'
-import { getConfig } from './support/testEnvironment.js'
+import { getConfig, isBrowser } from './support/testEnvironment.js'
 import { UUID_V4 } from './support/uuid.js'
 
 function httpbinClient () {
@@ -180,7 +180,7 @@ test.each([
 })
 
 test('failed requests expose their idempotency key', async () => {
-    const error = await httpbinClient().client.post('/status/500', {}).catch(e => e)
+    const error = await httpbinClient().setMaxRetries(0).client.post('/status/500', {}).catch(e => e)
     expect(error.idempotencyKey).toMatch(UUID_V4)
 })
 
@@ -206,7 +206,7 @@ const errorResponses: [string, FakeReply][] = [
 ]
 
 test.each(errorResponses)('an error response with %s exposes the key of a write', async (_, reply) => {
-    const http = new FakeHttp(queue(reply))
+    const http = new FakeHttp(() => reply)
 
     const error = await http.client().client.post('/', {}).catch(e => e)
 
@@ -215,7 +215,7 @@ test.each(errorResponses)('an error response with %s exposes the key of a write'
 })
 
 test.each(errorResponses)('an error response with %s to a get has no key and keeps its shape', async (_, reply) => {
-    const http = new FakeHttp(queue(reply))
+    const http = new FakeHttp(() => reply)
 
     const error = await http.client().client.get('/').catch(e => e)
 
@@ -225,7 +225,7 @@ test.each(errorResponses)('an error response with %s to a get has no key and kee
 })
 
 test.each(errorResponses)('an error response with %s to a write has the HTTP status', async (_, reply) => {
-    const http = new FakeHttp(queue(reply))
+    const http = new FakeHttp(() => reply)
 
     const error = await http.client().client.post('/', {}).catch(e => e)
 
@@ -233,7 +233,7 @@ test.each(errorResponses)('an error response with %s to a write has the HTTP sta
 })
 
 test('a gateway error page to a write is an Error with the HTTP status', async () => {
-    const http = new FakeHttp(queue({ status: 502, statusText: 'Bad Gateway', body: '<html>Bad Gateway</html>', headers: { 'Content-Type': 'text/html' } }))
+    const http = new FakeHttp(() => ({ status: 502, statusText: 'Bad Gateway', body: '<html>Bad Gateway</html>', headers: { 'Content-Type': 'text/html' } }))
 
     const error = await http.client().client.post('/events', {}).catch(e => e)
 
@@ -241,41 +241,39 @@ test('a gateway error page to a write is an Error with the HTTP status', async (
     expect(error.status).toBe(502)
 })
 
-const outcomeIsUnknown = (e: any) => (e.isAxiosError && !e.response) || e.status >= 500 || e.errors?.[0]?.code === 'IDEMPOTENCY_KEY_IN_USE'
-
 test.each([
     ['a gateway error page', { status: 502, body: '<html>Bad Gateway</html>', headers: { 'Content-Type': 'text/html' } }],
     ['a server error with a body', json(500, '{"errors": [], "status": 500}')],
     ['a server error without a body', { status: 504 }],
     ['a key still in use', json(409, '{"errors": [{"code": "IDEMPOTENCY_KEY_IN_USE", "message": "A request with this Idempotency-Key is still being processed"}], "status": 409}')]
-] as [string, FakeReply][])('the README check counts %s to a write as an unknown outcome', async (_, reply) => {
-    const http = new FakeHttp(queue(reply))
+] as [string, FakeReply][])('%s to a write has an unknown outcome', async (_, reply) => {
+    const http = new FakeHttp(() => reply)
 
     const error = await http.client().client.post('/', {}).catch(e => e)
 
-    expect(outcomeIsUnknown(error)).toBe(true)
+    expect(error.outcomeIsUnknown).toBe(true)
 })
 
-test('the README check counts a connection failure of a write as an unknown outcome', async () => {
+test('a refused connection of a write has a known outcome, except in a browser, which does not say why a request failed', async () => {
     const error = await unreachableClient().client.post('/anything', {}).catch(e => e)
 
-    expect(outcomeIsUnknown(error)).toBe(true)
+    expect(error.outcomeIsUnknown).toBe(isBrowser)
 })
 
 test.each([
     ['a validation error', json(400, '{"errors": [{"code": "EVENT_NOT_FOUND", "message": "EVENT_NOT_FOUND"}], "status": 400}')],
     ['a client error without a body', { status: 404 }],
     ['another conflict', json(409, '{"errors": [{"code": "IDEMPOTENCY_KEY_REUSED", "message": "IDEMPOTENCY_KEY_REUSED"}], "status": 409}')]
-] as [string, FakeReply][])('the README check counts %s to a write as a known outcome', async (_, reply) => {
-    const http = new FakeHttp(queue(reply))
+] as [string, FakeReply][])('%s to a write has a known outcome', async (_, reply) => {
+    const http = new FakeHttp(() => reply)
 
     const error = await http.client().client.post('/', {}).catch(e => e)
 
-    expect(outcomeIsUnknown(error)).toBe(false)
+    expect(error.outcomeIsUnknown).toBe(false)
 })
 
 test('an error response without a body to a write keeps its message', async () => {
-    const http = new FakeHttp(queue({ status: 500 }))
+    const http = new FakeHttp(() => ({ status: 500 }))
 
     const error = await http.client().client.post('/events', {}).catch(e => e)
 
@@ -284,7 +282,7 @@ test('an error response without a body to a write keeps its message', async () =
 })
 
 test('an error response without a body but with a status text to a write keeps its message', async () => {
-    const http = new FakeHttp(queue({ status: 500, statusText: 'Internal Server Error' }))
+    const http = new FakeHttp(() => ({ status: 500, statusText: 'Internal Server Error' }))
 
     const error = await http.client().client.post('/events', {}).catch(e => e)
 

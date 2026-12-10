@@ -5,6 +5,7 @@ import type { RetryClock } from '../../src/utilities/RetryClock.js'
 
 export interface FakeReply {
     status: number
+    failure?: string
     statusText?: string
     body?: string
     headers?: Record<string, string>
@@ -20,6 +21,28 @@ export function rateLimited (headers: Record<string, string> = {}): FakeReply {
     return json(429, '{"errors": [{"code": "RATE_LIMIT_EXCEEDED", "message": "RATE_LIMIT_EXCEEDED"}], "requestId": "aRequestId"}', headers)
 }
 
+export function serverError (): FakeReply {
+    return json(500, '{"errors": [], "requestId": "aRequestId"}')
+}
+
+export function keyInUse (): FakeReply {
+    return json(409, '{"errors": [{"code": "IDEMPOTENCY_KEY_IN_USE", "message": "A request with this Idempotency-Key is still being processed"}], "requestId": "aRequestId"}')
+}
+
+export function clientError (): FakeReply {
+    return json(400, '{"errors": [{"code": "EVENT_NOT_FOUND", "message": "EVENT_NOT_FOUND"}], "requestId": "aRequestId"}')
+}
+
+/**
+ * A request that got no response, failing with the given axios or Node.js error code
+ */
+export function connectionFailure (code: string): FakeReply {
+    return { status: 0, failure: code }
+}
+
+export const refused = () => connectionFailure('ECONNREFUSED')
+export const reset = () => connectionFailure('ECONNRESET')
+
 export function queue (...replies: FakeReply[]): FakeServer {
     return (config, requestNumber) => {
         const reply = replies[requestNumber - 1]
@@ -32,7 +55,12 @@ export function queue (...replies: FakeReply[]): FakeServer {
 
 export class FakeClock implements RetryClock {
     sleeps: number[] = []
+    time = 0
     beforeSleep = () => {}
+
+    now () {
+        return this.time
+    }
 
     sleep (ms: number, signal?: AbortSignal): Promise<void> {
         this.beforeSleep()
@@ -40,6 +68,7 @@ export class FakeClock implements RetryClock {
             return Promise.reject(signal.reason)
         }
         this.sleeps.push(ms)
+        this.time += ms
         return Promise.resolve()
     }
 }
@@ -67,6 +96,9 @@ export class FakeHttp {
     private handle (config: InternalAxiosRequestConfig) {
         this.requests.push(config)
         const reply = this.server(config, this.requests.length)
+        if (reply.failure) {
+            return Promise.reject(new AxiosError('Connection failure ' + reply.failure, reply.failure, config, {}))
+        }
         const response = {
             data: reply.body ?? '',
             status: reply.status,
@@ -80,7 +112,7 @@ export class FakeHttp {
         }
         return Promise.reject(new AxiosError(
             'Request failed with status code ' + reply.status,
-            reply.status < 500 ? AxiosError.ERR_BAD_REQUEST : AxiosError.ERR_BAD_RESPONSE,
+            reply.status < 400 ? undefined : reply.status < 500 ? AxiosError.ERR_BAD_REQUEST : AxiosError.ERR_BAD_RESPONSE,
             config,
             response.request,
             response

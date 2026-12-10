@@ -1,8 +1,10 @@
 export interface RetryClock {
+    now (): number
     sleep (ms: number, signal?: AbortSignal): Promise<void>
 }
 
 export const systemRetryClock: RetryClock = {
+    now: () => Date.now(),
     sleep: (ms, signal) => new Promise<void>((resolve, reject) => {
         if (signal?.aborted) {
             reject(signal.reason)

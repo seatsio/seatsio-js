@@ -1,4 +1,4 @@
-import axios, { Axios, AxiosHeaders, type AxiosRequestConfig, type RawAxiosRequestHeaders } from 'axios'
+import axios, { Axios, type AxiosRequestConfig, type RawAxiosRequestHeaders } from 'axios'
 import { Accounts } from './Accounts/Accounts.js'
 import { Charts } from './Charts/Charts.js'
 import { errorResponseHandler } from './errorInterceptor.js'
@@ -15,10 +15,13 @@ import { Workspaces } from './Workspaces/Workspaces.js'
 import { type RetryClock, systemRetryClock } from './utilities/RetryClock.js'
 import { isUuidV4, uuidV4 } from './utilities/uuidV4.js'
 import { IDEMPOTENCY_KEY_HEADER } from './utilities/idempotencyKeyHeader.js'
+import { errorStatus, isRetryable, outcomeIsUnknownAfter, retryAfterMs } from './utilities/attempts.js'
 
 const TEN_SECONDS = 10000
 const MAX_RETRY_AFTER_MS = 30000
 const MAX_TOTAL_RETRY_WAIT_MS = 60000
+// Well inside the 10 minutes for which the server remembers an idempotency key
+const RETRY_DEADLINE_MS = 5 * 60 * 1000
 const SAFE_METHODS = ['get', 'head', 'options', 'trace']
 
 export class SeatsioClient {
@@ -58,7 +61,7 @@ export class SeatsioClient {
         this._setupIdempotencyKeyInterceptor()
         this._setupRequestListenerInterceptors()
         this.setMaxRetries(5)
-        this.client.interceptors.response.use((response: any) => response, exponentialBackoffInterceptor(this.client, () => this._retryClock))
+        this.client.interceptors.response.use((response: any) => response, retryInterceptor(this.client, () => this._retryClock))
         this.errInterceptor = this.client.interceptors.response.use((response: any) => response, errorResponseHandler)
 
         this.charts = new Charts(this.client)
@@ -99,8 +102,13 @@ export class SeatsioClient {
 
     _setupIdempotencyKeyInterceptor () {
         this.client.interceptors.request.use((config: any) => {
-            if (!SAFE_METHODS.includes(config.method?.toLowerCase()) && !config.headers.has(IDEMPOTENCY_KEY_HEADER)) {
-                config.headers.set(IDEMPOTENCY_KEY_HEADER, this.idempotencyKey ?? uuidV4())
+            config.__callStartedAt ??= this._retryClock.now()
+            if (!SAFE_METHODS.includes(config.method?.toLowerCase())) {
+                // Only the retry interceptor may resend a write, so a redirect is an error rather than something to follow
+                config.maxRedirects = 0
+                if (!config.headers.has(IDEMPOTENCY_KEY_HEADER)) {
+                    config.headers.set(IDEMPOTENCY_KEY_HEADER, this.idempotencyKey ?? uuidV4())
+                }
             }
             return config
         })
@@ -156,55 +164,61 @@ export class SeatsioClient {
     }
 }
 
-function exponentialBackoffInterceptor (axios: any, clock: () => RetryClock) {
+// Errors this interceptor gave up on. A retry's rejection passes through the interceptor of every earlier attempt too.
+const finalErrors = new WeakSet<object>()
+
+/**
+ * Retries a request that was never sent, whose response was lost, or that got a 429, a 5xx or a 409
+ * IDEMPOTENCY_KEY_IN_USE. A retry resends the same config, so a write keeps its idempotency key. Rejects with the
+ * last attempt's error, whose config says in __outcomeIsUnknown whether a write may or may not have run.
+ */
+function retryInterceptor (axios: any, clock: () => RetryClock) {
     return async (error: any) => {
-        if (error.response?.status !== 429) {
+        if (!error?.isAxiosError || !error.config || finalErrors.has(error)) {
             throw error
         }
-
         const config = error.config
-        if (!config) {
+        config.__outcomeIsUnknown = outcomeIsUnknownAfter(error, config.__outcomeIsUnknown === true)
+        if (!isRetryable(error) || !await waitBeforeRetry(error, axios.maxRetries, clock())) {
+            finalErrors.add(error)
             throw error
         }
-
-        const retryCount = config.__retryCount || 0
-        if (retryCount >= axios.maxRetries) {
-            throw error
-        }
-
-        const waited = config.__retryWaitMs || 0
-        const remaining = MAX_TOTAL_RETRY_WAIT_MS - waited
-        if (remaining <= 0) {
-            throw error
-        }
-
-        const backoff = Math.pow(2, retryCount + 2) * 100
-        const jittered = backoff / 2 + Math.floor(Math.random() * (backoff / 2 + 1))
-        const retryAfter = retryAfterMs(error.response)
-        if (retryAfter > MAX_RETRY_AFTER_MS || retryAfter > remaining) {
-            throw error
-        }
-        const wait = Math.min(Math.max(jittered, retryAfter), remaining)
-        const cancellation = cancellationOf(config)
-        try {
-            await clock().sleep(wait, cancellation.signal)
-        } catch {
-            throw error
-        } finally {
-            cancellation.release()
-        }
-        config.__retryCount = retryCount + 1
-        config.__retryWaitMs = waited + wait
         return axios.request(config)
     }
 }
 
-function retryAfterMs (response: any) {
-    const value = AxiosHeaders.from(response.headers ?? {}).get('Retry-After')
-    if (typeof value !== 'string' || !/^\d+$/.test(value.trim())) {
-        return 0
+async function waitBeforeRetry (error: any, maxRetries: number, clock: RetryClock): Promise<boolean> {
+    const config = error.config
+    const retryCount = config.__retryCount || 0
+    const waited = config.__retryWaitMs || 0
+    const remaining = MAX_TOTAL_RETRY_WAIT_MS - waited
+    if (retryCount >= maxRetries || remaining <= 0) {
+        return false
     }
-    return Number(value.trim()) * 1000
+
+    const backoff = Math.pow(2, retryCount + 2) * 100
+    const jittered = backoff / 2 + Math.floor(Math.random() * (backoff / 2 + 1))
+    const retryAfter = errorStatus(error) === undefined ? 0 : retryAfterMs(error.response)
+    if (retryAfter > MAX_RETRY_AFTER_MS || retryAfter > remaining) {
+        return false
+    }
+    const wait = Math.min(Math.max(jittered, retryAfter), remaining)
+    const callStartedAt = config.__callStartedAt ?? clock.now()
+    if (clock.now() + wait > callStartedAt + RETRY_DEADLINE_MS) {
+        return false
+    }
+
+    const cancellation = cancellationOf(config)
+    try {
+        await clock.sleep(wait, cancellation.signal)
+    } catch {
+        return false
+    } finally {
+        cancellation.release()
+    }
+    config.__retryCount = retryCount + 1
+    config.__retryWaitMs = waited + wait
+    return true
 }
 
 function cancellationOf (config: any): { signal?: AbortSignal, release: () => void } {

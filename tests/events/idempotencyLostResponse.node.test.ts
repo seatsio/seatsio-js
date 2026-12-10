@@ -12,23 +12,45 @@ afterEach(() => {
     proxy?.close()
 })
 
+test('a lost response is retried automatically and creates one event', async () => {
+    const { client, user, chartKey } = await TestUtils.createTestUserClientAndChart({ idempotencyEnabled: true })
+    let requests = 0
+    proxy = await startProxyDroppingTheResponseOf(2, () => ++requests)
+    const clientViaProxy = new SeatsioClient(new Region(proxyUrl()), user.secretKey)
+
+    const first = await clientViaProxy.events.create(chartKey)
+    const second = await clientViaProxy.events.create(chartKey)
+
+    expect(requests).toBe(3)
+    expect(await allEventIds(client)).toEqual([first.id, second.id].sort())
+})
+
 test('retrying a lost response by hand with the same key creates one event', async () => {
     const { client, user, chartKey } = await TestUtils.createTestUserClientAndChart({ idempotencyEnabled: true })
     let requests = 0
     proxy = await startProxyDroppingTheResponseOf(2, () => ++requests)
-    const clientViaProxy = new SeatsioClient(new Region(`http://localhost:${(proxy.address() as AddressInfo).port}`), user.secretKey)
+    const clientViaProxy = new SeatsioClient(new Region(proxyUrl()), user.secretKey).setMaxRetries(0)
 
     const first = await clientViaProxy.events.create(chartKey)
     const error = await clientViaProxy.events.create(chartKey).catch(e => e)
+    expect(error.outcomeIsUnknown).toBe(true)
     const retried = await client.withIdempotencyKey(error.idempotencyKey).events.create(chartKey)
 
     expect(requests).toBe(2)
+    expect(await allEventIds(client)).toEqual([first.id, retried.id].sort())
+})
+
+function proxyUrl () {
+    return `http://localhost:${(proxy.address() as AddressInfo).port}`
+}
+
+async function allEventIds (client: SeatsioClient) {
     const eventIds = []
     for await (const event of client.events.listAll()) {
         eventIds.push(event.id)
     }
-    expect(eventIds.sort()).toEqual([first.id, retried.id].sort())
-})
+    return eventIds.sort()
+}
 
 function startProxyDroppingTheResponseOf (requestToDrop: number, countRequest: () => number): Promise<Server> {
     const target = new URL(getConfig().baseUrl)
