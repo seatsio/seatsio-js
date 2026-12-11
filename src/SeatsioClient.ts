@@ -97,7 +97,7 @@ export class SeatsioClient {
             if (!SAFE_METHODS.includes(config.method?.toLowerCase())) {
                 config.maxRedirects = 0
                 config.__idempotencyKey ??= uuidV4()
-                config.headers.set(IDEMPOTENCY_KEY_HEADER, config.__idempotencyKey)
+                config.headers.set(IDEMPOTENCY_KEY_HEADER, config.__idempotencyKey, true)
             }
             return config
         })

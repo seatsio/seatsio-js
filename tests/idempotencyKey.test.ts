@@ -62,6 +62,14 @@ test('a key set on a request is replaced by a key of the client', async () => {
     expect(http.sentHeader(1, 'Idempotency-Key')).toMatch(UUID_V4)
 })
 
+test('a key turned off on a request is still sent', async () => {
+    const http = new FakeHttp(queue(json(200, '{}')))
+
+    await http.client().client.post('/', {}, { headers: { 'Idempotency-Key': false } })
+
+    expect(http.sentHeader(1, 'Idempotency-Key')).toMatch(UUID_V4)
+})
+
 test.each([
     ['Idempotency-Key'],
     ['idempotency-key']
