@@ -331,12 +331,12 @@ The client retries a request automatically, with the same idempotency key, when:
 - the request didn't reach the server (for example, the connection was refused);
 - the response was lost (for example, a timeout or a connection reset);
 - the server was rate limiting (`429 - Too Many Requests`);
-- the server had an internal error (`5xx`);
+- the server had an internal error (`5xx`), unless it answered `Idempotency-Key-Status: ignored`: then the write may have run, and a retry would run it again;
 - an earlier request with the same key was still being executed (`409` with error code `IDEMPOTENCY_KEY_IN_USE`).
 
 Other errors are not retried. A redirect on a `POST` or `DELETE` is not followed: the promise is rejected with the `3xx` response. (In a browser, the browser itself follows redirects, and the client can't stop it.)
 
-The wait between retries grows exponentially and is randomized (jitter), so that concurrent clients don't retry in lockstep. When the response has a `Retry-After` header in seconds, the client waits at least that long. When `Retry-After` asks for more than 30 seconds (a daily limit can ask for hours), the client doesn't retry and rejects at once. In a browser, the client can only read `Retry-After` when the server lists it in `Access-Control-Expose-Headers`; otherwise it uses the backoff alone.
+The wait between retries grows exponentially and is randomized (jitter), so that concurrent clients don't retry in lockstep. When the response has a `Retry-After` header in seconds, the client waits at least that long. When `Retry-After` asks for more than 30 seconds (a daily limit can ask for hours), the client doesn't retry and rejects at once. In a browser, the client can only read the `Retry-After` and `Idempotency-Key-Status` headers when the server lists them in `Access-Control-Expose-Headers`. Otherwise it uses the backoff alone, and takes a `5xx` to have honoured the key.
 
 By default the client retries 5 times before giving up (after 6 to 12 seconds of waiting, unless `Retry-After` asks for longer). The waits of one request add up to at most 60 seconds, and no retry starts more than 5 minutes after the first attempt: when either limit is reached, the client gives up even if retries are left. When it gives up, the promise is rejected with the error of the last attempt.
 
@@ -365,7 +365,7 @@ try {
 }
 ```
 
-`outcomeIsUnknown` is `true` when an attempt's response was lost, or was a `5xx`, a redirect or `IDEMPOTENCY_KEY_IN_USE`, and no later attempt got a definite answer. It is `false` when the server decided on the request (for example, a validation error), or when no attempt can have reached the server. In a browser, the client can't tell a refused connection from a lost response, so any request that got no response counts as unknown. `GET` requests don't have it.
+`outcomeIsUnknown` is `true` when an attempt's response was lost, or was a `5xx`, a redirect or `IDEMPOTENCY_KEY_IN_USE`, and no later attempt got a definite answer from a server that honoured the key. It is `false` when the server decided on the request (for example, a validation error), or when no attempt can have reached the server. In a browser, the client can't tell a refused connection from a lost response, so any request that got no response counts as unknown. `GET` requests don't have it.
 
 - Retry within 5 minutes. After 10 minutes the server has forgotten the key, and a retry executes the operation again.
 - Use a key for one operation only, and send the same request with it. A different request with the same key is rejected with a `422`.

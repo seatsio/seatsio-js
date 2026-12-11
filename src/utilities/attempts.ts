@@ -65,7 +65,8 @@ export function isIdempotencyKeyInUse (response: any): boolean {
 /**
  * Whether a write may or may not have run after this attempt. A 429 or an attempt that was never sent says nothing
  * about earlier attempts. Any other answer to the same key is the outcome of the write: unknown for a 5xx, a redirect
- * or a key in use, known for the rest.
+ * or a key in use, known for the rest. An answer that ignored the key is not a replay, so it says nothing about earlier
+ * attempts either, which may have run as well.
  */
 export function outcomeIsUnknownAfter (error: any, outcomeWasUnknown: boolean): boolean {
     const status = errorStatus(error)
@@ -75,15 +76,24 @@ export function outcomeIsUnknownAfter (error: any, outcomeWasUnknown: boolean): 
     if (status === 429) {
         return outcomeWasUnknown
     }
-    return status >= 500 || status < 400 || isIdempotencyKeyInUse(error.response)
+    const unknown = status >= 500 || status < 400 || isIdempotencyKeyInUse(error.response)
+    return unknown || (outcomeWasUnknown && keyWasIgnored(error.response))
 }
 
+/**
+ * A 5xx that ignored the key is not retried: the write may have run, and a retry would run it again.
+ */
 export function isRetryable (error: any): boolean {
     const status = errorStatus(error)
     if (status === undefined) {
         return isRetryableFailure(error)
     }
-    return status === 429 || status >= 500 || isIdempotencyKeyInUse(error.response)
+    return status === 429 || (status >= 500 && !keyWasIgnored(error.response)) || isIdempotencyKeyInUse(error.response)
+}
+
+function keyWasIgnored (response: any): boolean {
+    const status = AxiosHeaders.from(response?.headers ?? {}).get('Idempotency-Key-Status')
+    return typeof status === 'string' && status.trim().toLowerCase() === 'ignored'
 }
 
 export function retryAfterMs (response: any) {

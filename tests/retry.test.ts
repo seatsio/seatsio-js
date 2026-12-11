@@ -347,3 +347,53 @@ test('a client made with a supplied key retries with that key', async () => {
 
     expect(sentKeys(http)).toEqual([key, key])
 })
+
+function keyStatus (reply: FakeReply, status: string): FakeReply {
+    return { ...reply, headers: { ...reply.headers, 'Idempotency-Key-Status': status } }
+}
+
+test.each([['ignored'], [' Ignored ']])('a server error that answered Idempotency-Key-Status %j is not retried and has an unknown outcome', async (status) => {
+    const http = new FakeHttp(() => keyStatus(serverError(), status))
+
+    const error = await http.client().client.post('/', {}).catch(e => e)
+
+    expect(http.requests).toHaveLength(1)
+    expect(http.clock.sleeps).toEqual([])
+    expect(error.status).toBe(500)
+    expect(error.outcomeIsUnknown).toBe(true)
+})
+
+test('a server error that honoured the key is retried', async () => {
+    const http = new FakeHttp(queue(keyStatus(serverError(), 'executed'), json(200, '{}')))
+
+    await http.client().client.post('/', {})
+
+    expect(http.requests).toHaveLength(2)
+})
+
+test('a rate-limited write that ignored the key is retried', async () => {
+    const http = new FakeHttp(queue(keyStatus(rateLimited(), 'ignored'), json(200, '{}')))
+
+    await http.client().client.post('/', {})
+
+    expect(http.requests).toHaveLength(2)
+})
+
+test.each(lostResponses)('%s followed by a client error that ignored the key keeps the outcome unknown', async (_, lost) => {
+    const http = new FakeHttp(queue(lost, keyStatus(clientError(), 'ignored')))
+
+    const error = await http.client().client.post('/', {}).catch(e => e)
+
+    expect(http.requests).toHaveLength(2)
+    expect(error.errors[0].code).toBe('EVENT_NOT_FOUND')
+    expect(error.outcomeIsUnknown).toBe(true)
+})
+
+test('a client error that ignored the key on the first attempt has a known outcome', async () => {
+    const http = new FakeHttp(() => keyStatus(clientError(), 'ignored'))
+
+    const error = await http.client().client.post('/', {}).catch(e => e)
+
+    expect(http.requests).toHaveLength(1)
+    expect(error.outcomeIsUnknown).toBe(false)
+})
