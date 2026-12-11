@@ -20,8 +20,8 @@ import { errorStatus, isRetryable, outcomeIsUnknownAfter, retryAfterMs } from '.
 const TEN_SECONDS = 10000
 const MAX_RETRY_AFTER_MS = 30000
 const MAX_TOTAL_RETRY_WAIT_MS = 60000
-// Well inside the 10 minutes for which the server remembers an idempotency key
-const RETRY_DEADLINE_MS = 5 * 60 * 1000
+const SERVER_KEY_RETENTION_MS = 10 * 60 * 1000
+const RETRY_DEADLINE_MS = SERVER_KEY_RETENTION_MS / 2
 const SAFE_METHODS = ['get', 'head', 'options', 'trace']
 
 export class SeatsioClient {
@@ -107,7 +107,6 @@ export class SeatsioClient {
                 config.__requestData = config.data
             }
             if (!SAFE_METHODS.includes(config.method?.toLowerCase())) {
-                // Only the retry interceptor may resend a write, so a redirect is an error rather than something to follow
                 config.maxRedirects = 0
                 if (!config.headers.has(IDEMPOTENCY_KEY_HEADER)) {
                     config.headers.set(IDEMPOTENCY_KEY_HEADER, this.idempotencyKey ?? uuidV4())
@@ -167,23 +166,14 @@ export class SeatsioClient {
     }
 }
 
-// Errors this interceptor gave up on. A retry's rejection passes through the interceptor of every earlier attempt too.
-const finalErrors = new WeakSet<object>()
-
-/**
- * Retries a request that was never sent, whose response was lost, or that got a 429, a 5xx or a 409
- * IDEMPOTENCY_KEY_IN_USE. A retry resends the same config, so a write keeps its idempotency key. Rejects with the
- * last attempt's error, whose config says in __outcomeIsUnknown whether a write may or may not have run.
- */
 function retryInterceptor (axios: any, clock: () => RetryClock) {
     return async (error: any) => {
-        if (!error?.isAxiosError || !error.config || finalErrors.has(error)) {
+        if (!error?.isAxiosError || !error.config) {
             throw error
         }
         const config = error.config
         config.__outcomeIsUnknown = outcomeIsUnknownAfter(error, config.__outcomeIsUnknown === true)
         if (!isRetryable(error) || !await waitBeforeRetry(error, axios.maxRetries, clock())) {
-            finalErrors.add(error)
             throw error
         }
         return axios.request({ ...config, data: config.__requestData })

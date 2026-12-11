@@ -18,8 +18,7 @@ export function errorResponseHandler (e: any) {
 }
 
 function rejectionOf (e: any) {
-    if (typeof e.response === 'undefined' || errorStatus(e) === undefined) {
-        // No response, or one whose body was lost
+    if (errorStatus(e) === undefined) {
         return e
     }
     if (typeof e.response.data !== 'undefined' && e.response.data) {

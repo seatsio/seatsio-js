@@ -33,9 +33,6 @@ export function clientError (): FakeReply {
     return json(400, '{"errors": [{"code": "EVENT_NOT_FOUND", "message": "EVENT_NOT_FOUND"}], "requestId": "aRequestId"}')
 }
 
-/**
- * A request that got no response, failing with the given axios or Node.js error code
- */
 export function connectionFailure (code: string): FakeReply {
     return { status: 0, failure: code }
 }
