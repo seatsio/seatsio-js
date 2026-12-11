@@ -41,6 +41,15 @@ test('a server error on a write is retried with the same key', async () => {
     expectOneKeyForEveryAttempt(http)
 })
 
+test('a retry sends the same body when the caller transforms the request', async () => {
+    const http = new FakeHttp(queue(serverError(), json(200, '{}')))
+    const transformRequest = (data: any) => JSON.stringify(data)
+
+    await http.client().client.post('/', { a: 1 }, { transformRequest })
+
+    expect(http.requests.map(r => r.data)).toEqual(['{"a":1}', '{"a":1}'])
+})
+
 test('a write that keeps getting server errors has an unknown outcome', async () => {
     const http = new FakeHttp(() => serverError())
 

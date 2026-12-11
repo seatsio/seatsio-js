@@ -103,6 +103,9 @@ export class SeatsioClient {
     _setupIdempotencyKeyInterceptor () {
         this.client.interceptors.request.use((config: any) => {
             config.__callStartedAt ??= this._retryClock.now()
+            if (!config.__retryCount) {
+                config.__requestData = config.data
+            }
             if (!SAFE_METHODS.includes(config.method?.toLowerCase())) {
                 // Only the retry interceptor may resend a write, so a redirect is an error rather than something to follow
                 config.maxRedirects = 0
@@ -183,7 +186,7 @@ function retryInterceptor (axios: any, clock: () => RetryClock) {
             finalErrors.add(error)
             throw error
         }
-        return axios.request(config)
+        return axios.request({ ...config, data: config.__requestData })
     }
 }
 
