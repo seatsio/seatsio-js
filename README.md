@@ -361,13 +361,13 @@ try {
     if (!e.outcomeIsUnknown) {
         throw e
     }
-    await client.withIdempotencyKey(e.idempotencyKey).events.create(chartKey)
+    await client.withIdempotencyKey(e.idempotencyKey).setMaxRetries(0).events.create(chartKey)
 }
 ```
 
 `outcomeIsUnknown` is `true` when an attempt's response was lost, or was a `5xx`, a redirect or `IDEMPOTENCY_KEY_IN_USE`, and no later attempt got a definite answer from a server that honoured the key. It is `false` when the server decided on the request (for example, a validation error), or when no attempt can have reached the server. In a browser, the client can't tell a refused connection from a lost response, so any request that got no response counts as unknown. `GET` requests don't have it.
 
-- Retry within 5 minutes. After 10 minutes the server has forgotten the key, and a retry executes the operation again.
+- Retry within 5 minutes of the original call, and with `setMaxRetries(0)`: otherwise the retry runs its own retries for up to 5 more minutes. After 10 minutes the server has forgotten the key, and a retry executes the operation again. If the error comes more than 5 minutes after the original call, don't retry.
 - Use a key for one operation only, and send the same request with it. A different request with the same key is rejected with a `422`.
 - Don't send two requests with the same key at the same time.
 
