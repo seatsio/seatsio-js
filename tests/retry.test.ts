@@ -101,6 +101,28 @@ test('a server error with Retry-After waits at least that long', async () => {
     expect(http.clock.sleeps).toEqual([7000])
 })
 
+test.each([
+    ['a server error', json(503, '{}', { 'Retry-After': '3600' })],
+    ['a key in use', { ...keyInUse(), headers: { ...keyInUse().headers, 'Retry-After': '3600' } }]
+] as [string, FakeReply][])('%s with a Retry-After over thirty seconds is not retried and has an unknown outcome', async (_, reply) => {
+    const http = new FakeHttp(() => reply)
+
+    const error = await http.client().client.post('/', {}).catch(e => e)
+
+    expect(http.requests).toHaveLength(1)
+    expect(http.clock.sleeps).toEqual([])
+    expect(error.status).toBe(reply.status)
+    expect(error.outcomeIsUnknown).toBe(true)
+})
+
+test('a key in use with Retry-After waits at least that long', async () => {
+    const http = new FakeHttp(queue({ ...keyInUse(), headers: { ...keyInUse().headers, 'Retry-After': '7' } }, json(200, '{}')))
+
+    await http.client().client.post('/', {})
+
+    expect(http.clock.sleeps).toEqual([7000])
+})
+
 test('a key in use is retried with the same key', async () => {
     const http = new FakeHttp(queue(keyInUse(), json(200, '{}')))
 
