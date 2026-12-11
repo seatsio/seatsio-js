@@ -54,6 +54,14 @@ test('each request gets its own key', async () => {
     expect(sentIdempotencyKey(first)).not.toEqual(sentIdempotencyKey(second))
 })
 
+test('a key set on a request is replaced by a key of the client', async () => {
+    const http = new FakeHttp(queue(json(200, '{}')))
+
+    await http.client().client.post('/', {}, { headers: { 'Idempotency-Key': 'order-42' } })
+
+    expect(http.sentHeader(1, 'Idempotency-Key')).toMatch(UUID_V4)
+})
+
 test.each([
     ['Idempotency-Key'],
     ['idempotency-key']

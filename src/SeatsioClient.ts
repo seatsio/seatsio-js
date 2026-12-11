@@ -98,9 +98,8 @@ export class SeatsioClient {
             }
             if (!SAFE_METHODS.includes(config.method?.toLowerCase())) {
                 config.maxRedirects = 0
-                if (!config.headers.has(IDEMPOTENCY_KEY_HEADER)) {
-                    config.headers.set(IDEMPOTENCY_KEY_HEADER, uuidV4())
-                }
+                config.__idempotencyKey ??= uuidV4()
+                config.headers.set(IDEMPOTENCY_KEY_HEADER, config.__idempotencyKey)
             }
             return config
         })
