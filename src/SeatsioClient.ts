@@ -93,7 +93,6 @@ export class SeatsioClient {
     _setupIdempotencyKeyInterceptor () {
         this.client.interceptors.request.use((config: any) => {
             config.__callStartedAt ??= this._retryClock.now()
-            config.__requestData ??= config.data
             if (!SAFE_METHODS.includes(config.method?.toLowerCase())) {
                 config.maxRedirects = 0
                 config.__idempotencyKey ??= uuidV4()
@@ -150,7 +149,8 @@ function retryInterceptor (axios: any, clock: () => RetryClock) {
         if (!isRetryable(error) || !await waitBeforeRetry(error, axios.maxRetries, clock())) {
             throw error
         }
-        return axios.request({ ...config, data: config.__requestData })
+        // config.data is the body the first attempt sent, already transformed: send it as it is
+        return axios.request({ ...config, transformRequest: [] })
     }
 }
 

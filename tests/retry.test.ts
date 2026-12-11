@@ -52,6 +52,16 @@ test('a retry sends the same body when the caller transforms the request', async
     expect(http.requests.map(r => r.data)).toEqual(['{"a":1}', '{"a":1}'])
 })
 
+test('a retry sends the body of the first attempt when the transform changes it each time', async () => {
+    const http = new FakeHttp(queue(serverError(), json(200, '{}')))
+    let calls = 0
+    const transformRequest = (data: any) => JSON.stringify({ ...data, nonce: calls++ })
+
+    await http.client().client.post('/', { a: 1 }, { transformRequest })
+
+    expect(http.requests.map(r => r.data)).toEqual(['{"a":1,"nonce":0}', '{"a":1,"nonce":0}'])
+})
+
 test('a retry sends the body of the first attempt when the caller changes the data during the wait', async () => {
     const http = new FakeHttp(queue(serverError(), json(200, '{}')))
     const data = { a: 1 }
