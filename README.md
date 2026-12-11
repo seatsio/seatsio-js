@@ -350,7 +350,7 @@ Passing in 0 disables automatic retries completely. In that case, the client wil
 
 If the retries ran out and `e.outcomeIsUnknown` is `true`, the `POST` or `DELETE` may or may not have been executed. Check whether it was (for example, look the event up) before you call it again: a new call gets a new key, so the server executes it again.
 
-`outcomeIsUnknown` is `true` when an attempt's response was lost, or was a `5xx`, a redirect or `IDEMPOTENCY_KEY_IN_USE`, and no later attempt got a definite answer from a server that honoured the key. It is `false` when the server decided on the request (for example, a validation error), or when no attempt can have reached the server. In a browser, the client can't tell a refused connection from a lost response, so any request that got no response counts as unknown. `GET` requests don't have it.
+`outcomeIsUnknown` is `true` when an attempt's response was lost, or was a `5xx`, a redirect or `IDEMPOTENCY_KEY_IN_USE`, and no later attempt got a definite answer from a server that honoured the key. It is `false` when the server decided on the request (for example, a validation error), or when no attempt can have reached the server. A `401`, `403` or `407` after a lost response leaves it `true`: an authentication check or a proxy answered before the request reached the write. In a browser, the client can't tell a refused connection from a lost response, so any request that got no response counts as unknown. `GET` requests don't have it.
 
 ## TypeScript
 

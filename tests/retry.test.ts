@@ -462,3 +462,21 @@ test('a client error that ignored the key on the first attempt has a known outco
     expect(http.requests).toHaveLength(1)
     expect(error.outcomeIsUnknown).toBe(false)
 })
+
+test.each([[401], [403], [407]])('a lost response followed by a %i keeps the outcome unknown', async (status) => {
+    const http = new FakeHttp(queue(reset(), { status }))
+
+    const error = await http.client().client.post('/', {}).catch(e => e)
+
+    expect(http.requests).toHaveLength(2)
+    expect(error.status).toBe(status)
+    expect(error.outcomeIsUnknown).toBe(true)
+})
+
+test.each([[401], [403], [407]])('a %i on the first attempt has a known outcome', async (status) => {
+    const http = new FakeHttp(() => ({ status }))
+
+    const error = await http.client().client.post('/', {}).catch(e => e)
+
+    expect(error.outcomeIsUnknown).toBe(false)
+})

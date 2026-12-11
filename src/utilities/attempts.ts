@@ -29,6 +29,8 @@ const NOT_RETRYABLE_CODES = new Set([
     'ERR_FORM_DATA_DEPTH_EXCEEDED'
 ])
 
+const NOT_THE_OUTCOME_STATUSES = new Set([401, 403, 407])
+
 export function errorStatus (error: any): number | undefined {
     const status = error.response?.status
     return typeof status === 'number' && (status < 200 || status >= 300) ? status : undefined
@@ -56,7 +58,7 @@ export function outcomeIsUnknownAfter (error: any, outcomeWasUnknown: boolean): 
     if (status === undefined) {
         return outcomeWasUnknown || !neverSent(error)
     }
-    if (status === 429) {
+    if (status === 429 || NOT_THE_OUTCOME_STATUSES.has(status)) {
         return outcomeWasUnknown
     }
     const unknown = status >= 500 || status < 400 || isIdempotencyKeyInUse(error.response)
