@@ -19,7 +19,8 @@ const lostResponses: [string, FakeReply][] = [
     ['a broken pipe', connectionFailure('EPIPE')],
     ['a timeout', connectionFailure('ECONNABORTED')],
     ['a clarified timeout', connectionFailure('ETIMEDOUT')],
-    ['a browser network error', connectionFailure('ERR_NETWORK')]
+    ['a browser network error', connectionFailure('ERR_NETWORK')],
+    ['a TLS error after the handshake', connectionFailure('ERR_SSL_DECRYPTION_FAILED_OR_BAD_RECORD_MAC')]
 ]
 
 const neverSent: [string, FakeReply][] = [
@@ -29,6 +30,7 @@ const neverSent: [string, FakeReply][] = [
     ['an unreachable host', connectionFailure('EHOSTUNREACH')],
     ['an unreachable network', connectionFailure('ENETUNREACH')],
     ['an invalid certificate', connectionFailure('ERR_TLS_CERT_ALTNAME_INVALID')],
+    ['a TLS handshake timeout', connectionFailure('ERR_TLS_HANDSHAKE_TIMEOUT')],
     ['an expired certificate', connectionFailure('CERT_HAS_EXPIRED')]
 ]
 

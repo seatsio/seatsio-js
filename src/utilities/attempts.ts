@@ -12,7 +12,9 @@ const NEVER_SENT_CODES = new Set([
     'DEPTH_ZERO_SELF_SIGNED_CERT',
     'SELF_SIGNED_CERT_IN_CHAIN',
     'UNABLE_TO_GET_ISSUER_CERT_LOCALLY',
-    'UNABLE_TO_VERIFY_LEAF_SIGNATURE'
+    'UNABLE_TO_VERIFY_LEAF_SIGNATURE',
+    'ERR_TLS_CERT_ALTNAME_INVALID',
+    'ERR_TLS_HANDSHAKE_TIMEOUT'
 ])
 
 const NOT_RETRYABLE_CODES = new Set([
@@ -34,7 +36,7 @@ export function errorStatus (error: any): number | undefined {
 
 export function neverSent (error: any): boolean {
     const code = String(error.code ?? '')
-    return !error.request || NEVER_SENT_CODES.has(code) || code.startsWith('ERR_TLS_') || code.startsWith('ERR_SSL_')
+    return !error.request || NEVER_SENT_CODES.has(code)
 }
 
 export function isRetryableFailure (error: any): boolean {
