@@ -216,6 +216,15 @@ test('a read that is never sent is retried', async () => {
     expect(http.requests).toHaveLength(2)
 })
 
+test.each(lostResponses)('a read that fails with %s is retried', async (_, failure) => {
+    const http = new FakeHttp(queue(failure, json(200, '{}')))
+
+    await http.client().client.get('/')
+
+    expect(http.requests).toHaveLength(2)
+    expect(http.clock.sleeps).toHaveLength(1)
+})
+
 test.each(lostResponses)('a write that fails with %s is retried with the same key', async (_, failure) => {
     const http = new FakeHttp(queue(failure, json(200, '{}')))
 
@@ -353,6 +362,17 @@ test('a request that the caller cancels is not retried', async () => {
     const error = await client.client.post('/', {}, { signal: controller.signal }).catch(e => e)
 
     expect(axios.isCancel(error)).toBe(true)
+    expect(http.requests).toHaveLength(1)
+})
+
+test.each([
+    ['ERR_BAD_OPTION'], ['ERR_BAD_OPTION_VALUE'], ['ERR_BAD_REQUEST'], ['ERR_INVALID_URL'], ['ERR_NOT_SUPPORT'],
+    ['ERR_DEPRECATED'], ['ERR_FR_TOO_MANY_REDIRECTS'], ['ERR_FORM_DATA_DEPTH_EXCEEDED']
+])('a request that fails with %s is not retried', async (code) => {
+    const http = new FakeHttp(() => connectionFailure(code))
+
+    await http.client().client.post('/', {}).catch(e => e)
+
     expect(http.requests).toHaveLength(1)
 })
 

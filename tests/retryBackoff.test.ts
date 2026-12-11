@@ -161,6 +161,22 @@ test('cancelling the request with a cancel token ends a real wait early', async 
     expect(Date.now() - start).toBeLessThan(5000)
 })
 
+test('aborting the signal of a request that also has a cancel token ends a real wait early', async () => {
+    const source = axios.CancelToken.source()
+    const controller = new AbortController()
+    const http = new FakeHttp(() => rateLimited({ 'Retry-After': '30' }))
+    const client = http.client()
+    client._retryClock = systemRetryClock
+    const start = Date.now()
+    setTimeout(() => controller.abort(), 50)
+
+    const error = await client.client.get('/', { cancelToken: source.token, signal: controller.signal }).catch(e => e)
+
+    expect(error.errors[0].code).toBe('RATE_LIMIT_EXCEEDED')
+    expect(http.requests).toHaveLength(1)
+    expect(Date.now() - start).toBeLessThan(5000)
+})
+
 test('a real wait on an already aborted request ends at once', async () => {
     const reason = new Error('aborted')
     const start = Date.now()
