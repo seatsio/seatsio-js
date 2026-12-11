@@ -12,8 +12,17 @@ import { UsageReports } from './Reports/UsageReports.js'
 import { Seasons } from './Seasons/Seasons.js'
 import { TicketBuyers } from './TicketBuyers/TicketBuyers.js'
 import { Workspaces } from './Workspaces/Workspaces.js'
+import { type RetryClock, systemRetryClock } from './utilities/RetryClock.js'
+import { uuidV4 } from './utilities/uuidV4.js'
+import { IDEMPOTENCY_KEY_HEADER } from './utilities/idempotencyKeyHeader.js'
+import { errorStatus, isRetryable, outcomeIsUnknownAfter, retryAfterMs } from './utilities/attempts.js'
 
 const TEN_SECONDS = 10000
+const MAX_RETRY_AFTER_MS = 30000
+const MAX_TOTAL_RETRY_WAIT_MS = 60000
+const SERVER_KEY_RETENTION_MS = 10 * 60 * 1000
+const RETRY_DEADLINE_MS = SERVER_KEY_RETENTION_MS / 2
+const SAFE_METHODS = ['get', 'head', 'options', 'trace']
 
 export class SeatsioClient {
     accounts: Accounts
@@ -30,13 +39,19 @@ export class SeatsioClient {
     workspaces: Workspaces
     eventLog: EventLog
     ticketBuyers: TicketBuyers
+    _retryClock: RetryClock = systemRetryClock
 
-    constructor (region: Region, secretKey: string, workspaceKey: string | undefined = undefined, extraHeaders: RawAxiosRequestHeaders = {}) {
+    constructor (region: Region, secretKey: string, workspaceKey: string | undefined = undefined, extraHeadersOrNull: RawAxiosRequestHeaders | null = {}) {
+        const extraHeaders = extraHeadersOrNull ?? {}
+        if (Object.keys(extraHeaders).some(name => name.toLowerCase() === IDEMPOTENCY_KEY_HEADER.toLowerCase())) {
+            throw new Error(`Don't pass ${IDEMPOTENCY_KEY_HEADER} in extraHeaders: the client sends a new key with every write`)
+        }
         this.client = axios.create(this._axiosConfig(region.url, secretKey, workspaceKey, extraHeaders))
 
+        this._setupIdempotencyKeyInterceptor()
         this._setupRequestListenerInterceptors()
         this.setMaxRetries(5)
-        this.client.interceptors.response.use((response: any) => response, exponentialBackoffInterceptor(this.client))
+        this.client.interceptors.response.use((response: any) => response, retryInterceptor(this.client, () => this._retryClock))
         this.errInterceptor = this.client.interceptors.response.use((response: any) => response, errorResponseHandler)
 
         this.charts = new Charts(this.client)
@@ -73,6 +88,18 @@ export class SeatsioClient {
         }
 
         return config
+    }
+
+    _setupIdempotencyKeyInterceptor () {
+        this.client.interceptors.request.use((config: any) => {
+            config.__callStartedAt ??= this._retryClock.now()
+            if (!SAFE_METHODS.includes(config.method?.toLowerCase())) {
+                config.maxRedirects = 0
+                config.__idempotencyKey ??= uuidV4()
+                config.headers.set(IDEMPOTENCY_KEY_HEADER, config.__idempotencyKey, true)
+            }
+            return config
+        })
     }
 
     _setupRequestListenerInterceptors () {
@@ -112,28 +139,77 @@ export class SeatsioClient {
     }
 }
 
-function exponentialBackoffInterceptor (axios: any) {
-    return (error: any) => {
-        if (error.response?.status !== 429) {
-            return Promise.reject(error)
+function retryInterceptor (axios: any, clock: () => RetryClock) {
+    return async (error: any) => {
+        if (!error?.isAxiosError || !error.config) {
+            throw error
         }
-
         const config = error.config
-        if (!config) {
-            return Promise.reject(error)
+        config.__outcomeIsUnknown = outcomeIsUnknownAfter(error, config.__outcomeIsUnknown === true)
+        if (!isRetryable(error) || !await waitBeforeRetry(error, axios.maxRetries, clock())) {
+            throw error
         }
+        // config.data is the body the first attempt sent, already transformed: send it as it is
+        return axios.request({ ...config, transformRequest: [] })
+    }
+}
 
-        config.__retryCount = config.__retryCount || 0
-        if (config.__retryCount >= axios.maxRetries) {
-            return Promise.reject(error)
+async function waitBeforeRetry (error: any, maxRetries: number, clock: RetryClock): Promise<boolean> {
+    const config = error.config
+    const retryCount = config.__retryCount || 0
+    const waited = config.__retryWaitMs || 0
+    const remaining = MAX_TOTAL_RETRY_WAIT_MS - waited
+    if (retryCount >= maxRetries || remaining <= 0) {
+        return false
+    }
+
+    const backoff = Math.pow(2, retryCount + 2) * 100
+    const jittered = backoff / 2 + Math.floor(Math.random() * (backoff / 2 + 1))
+    const retryAfter = errorStatus(error) === undefined ? 0 : retryAfterMs(error.response)
+    if (retryAfter > MAX_RETRY_AFTER_MS || retryAfter > remaining) {
+        return false
+    }
+    const wait = Math.min(Math.max(jittered, retryAfter), remaining)
+    const callStartedAt = config.__callStartedAt ?? clock.now()
+    if (clock.now() + wait > callStartedAt + RETRY_DEADLINE_MS) {
+        return false
+    }
+
+    const cancellation = cancellationOf(config)
+    try {
+        await clock.sleep(wait, cancellation.signal)
+    } catch {
+        return false
+    } finally {
+        cancellation.release()
+    }
+    if (clock.now() > callStartedAt + RETRY_DEADLINE_MS) {
+        return false
+    }
+    config.__retryCount = retryCount + 1
+    config.__retryWaitMs = waited + wait
+    return true
+}
+
+function cancellationOf (config: any): { signal?: AbortSignal, release: () => void } {
+    const token = config.cancelToken
+    if (!token) {
+        return { signal: config.signal, release: () => {} }
+    }
+    const controller = new AbortController()
+    const abort = (reason: any) => controller.abort(reason)
+    const abortWithSignalReason = () => abort(config.signal.reason)
+    token.subscribe(abort)
+    if (config.signal?.aborted) {
+        abortWithSignalReason()
+    } else {
+        config.signal?.addEventListener('abort', abortWithSignalReason, { once: true })
+    }
+    return {
+        signal: controller.signal,
+        release: () => {
+            token.unsubscribe(abort)
+            config.signal?.removeEventListener('abort', abortWithSignalReason)
         }
-
-        const backoff = new Promise<void>(resolve => {
-            const waitTime = Math.pow(2, config.__retryCount + 2) * 100
-            config.__retryCount++
-            setTimeout(() => resolve(), waitTime)
-        })
-
-        return backoff.then(() => axios.request(config))
     }
 }
