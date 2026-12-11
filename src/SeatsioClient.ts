@@ -13,7 +13,7 @@ import { Seasons } from './Seasons/Seasons.js'
 import { TicketBuyers } from './TicketBuyers/TicketBuyers.js'
 import { Workspaces } from './Workspaces/Workspaces.js'
 import { type RetryClock, systemRetryClock } from './utilities/RetryClock.js'
-import { isUuidV4, uuidV4 } from './utilities/uuidV4.js'
+import { uuidV4 } from './utilities/uuidV4.js'
 import { IDEMPOTENCY_KEY_HEADER } from './utilities/idempotencyKeyHeader.js'
 import { errorStatus, isRetryable, outcomeIsUnknownAfter, retryAfterMs } from './utilities/attempts.js'
 
@@ -41,21 +41,11 @@ export class SeatsioClient {
     ticketBuyers: TicketBuyers
     _retryClock: RetryClock = systemRetryClock
 
-    private readonly region: Region
-    private readonly secretKey: string
-    private readonly workspaceKey: string | undefined
-    private readonly extraHeaders: RawAxiosRequestHeaders
-    private idempotencyKey: string | undefined
-
     constructor (region: Region, secretKey: string, workspaceKey: string | undefined = undefined, extraHeadersOrNull: RawAxiosRequestHeaders | null = {}) {
         const extraHeaders = extraHeadersOrNull ?? {}
         if (Object.keys(extraHeaders).some(name => name.toLowerCase() === IDEMPOTENCY_KEY_HEADER.toLowerCase())) {
-            throw new Error(`Don't pass ${IDEMPOTENCY_KEY_HEADER} in extraHeaders; use withIdempotencyKey() to supply a key`)
+            throw new Error(`Don't pass ${IDEMPOTENCY_KEY_HEADER} in extraHeaders: the client sends a new key with every write`)
         }
-        this.region = region
-        this.secretKey = secretKey
-        this.workspaceKey = workspaceKey
-        this.extraHeaders = extraHeaders
         this.client = axios.create(this._axiosConfig(region.url, secretKey, workspaceKey, extraHeaders))
 
         this._setupIdempotencyKeyInterceptor()
@@ -109,7 +99,7 @@ export class SeatsioClient {
             if (!SAFE_METHODS.includes(config.method?.toLowerCase())) {
                 config.maxRedirects = 0
                 if (!config.headers.has(IDEMPOTENCY_KEY_HEADER)) {
-                    config.headers.set(IDEMPOTENCY_KEY_HEADER, this.idempotencyKey ?? uuidV4())
+                    config.headers.set(IDEMPOTENCY_KEY_HEADER, uuidV4())
                 }
             }
             return config
@@ -144,19 +134,6 @@ export class SeatsioClient {
     setRequestListener (requestListener: any) {
         this.requestListener = requestListener
         return this
-    }
-
-    withIdempotencyKey (idempotencyKey: string): SeatsioClient {
-        if (!isUuidV4(idempotencyKey)) {
-            throw new Error(`Idempotency key ${idempotencyKey} is not a v4 UUID`)
-        }
-        const client = new SeatsioClient(this.region, this.secretKey, this.workspaceKey, this.extraHeaders)
-        client.idempotencyKey = idempotencyKey
-        client.setMaxRetries((this.client as any).maxRetries)
-        client.requestListener = this.requestListener
-        client._retryClock = this._retryClock
-        Object.assign(client.client.defaults, this.client.defaults, { headers: copyOfHeaders(this.client.defaults.headers) })
-        return client
     }
 
     setMaxRetries (maxRetries: number) {
@@ -238,12 +215,4 @@ function cancellationOf (config: any): { signal?: AbortSignal, release: () => vo
             config.signal?.removeEventListener('abort', abortWithSignalReason)
         }
     }
-}
-
-function copyOfHeaders (headers: any) {
-    const copy: any = {}
-    for (const [name, value] of Object.entries(headers)) {
-        copy[name] = value !== null && typeof value === 'object' ? { ...value } : value
-    }
-    return copy
 }

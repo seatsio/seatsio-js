@@ -405,15 +405,6 @@ test('a request that fails before it is sent is not retried and has a known outc
     expect(error.outcomeIsUnknown).toBe(false)
 })
 
-test('a client made with a supplied key retries with that key', async () => {
-    const http = new FakeHttp(queue(reset(), json(200, '{}')))
-    const key = crypto.randomUUID()
-
-    await http.client().withIdempotencyKey(key).client.post('/', {})
-
-    expect(sentKeys(http)).toEqual([key, key])
-})
-
 function keyStatus (reply: FakeReply, status: string): FakeReply {
     return { ...reply, headers: { ...reply.headers, 'Idempotency-Key-Status': status } }
 }

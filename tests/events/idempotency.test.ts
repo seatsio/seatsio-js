@@ -1,28 +1,32 @@
 import { TestUtils } from '../testUtils.js'
-import { CreateEventParams } from '../../src/Events/CreateEventParams.js'
 import { UUID_V4 } from '../support/uuid.js'
+import { SeatsioClient } from '../../src/SeatsioClient.js'
 
 function companyWithIdempotency (enabled: boolean) {
     return TestUtils.createTestUserClientAndChart(enabled ? { idempotencyEnabled: true } : {})
 }
 
+function createEvent (client: SeatsioClient, body: object, key: string) {
+    return client.client.post('/events', body, { headers: { 'Idempotency-Key': key } })
+}
+
 test('the same key replays the response', async () => {
     const { client, chartKey } = await companyWithIdempotency(true)
-    const clientWithKey = client.withIdempotencyKey(crypto.randomUUID())
+    const key = crypto.randomUUID()
 
-    const first = await clientWithKey.events.create(chartKey)
-    const second = await clientWithKey.events.create(chartKey)
+    const first = await createEvent(client, { chartKey }, key)
+    const second = await createEvent(client, { chartKey }, key)
 
-    expect(second.id).toBe(first.id)
-    expect(second.key).toBe(first.key)
+    expect(second.data.id).toBe(first.data.id)
+    expect(second.data.key).toBe(first.data.key)
 })
 
 test('the same key with a different request is rejected', async () => {
     const { client, chartKey } = await companyWithIdempotency(true)
-    const clientWithKey = client.withIdempotencyKey(crypto.randomUUID())
-    await clientWithKey.events.create(chartKey)
+    const key = crypto.randomUUID()
+    await createEvent(client, { chartKey }, key)
 
-    const error = await clientWithKey.events.create(chartKey, new CreateEventParams().withKey('anotherEvent')).catch(e => e)
+    const error = await createEvent(client, { chartKey, eventKey: 'anotherEvent' }, key).catch(e => e)
 
     expect(error.errors[0].code).toBe('IDEMPOTENCY_KEY_REUSED')
 })
@@ -31,26 +35,17 @@ test('the key is ignored when idempotency is not enabled for the company', async
     const { client, chartKey } = await companyWithIdempotency(false)
     const key = crypto.randomUUID()
 
-    const first = await client.withIdempotencyKey(key).events.create(chartKey)
-    const second = await client.withIdempotencyKey(key).events.create(chartKey)
+    const first = await createEvent(client, { chartKey }, key)
+    const second = await createEvent(client, { chartKey }, key)
 
-    expect(second.id).not.toBe(first.id)
+    expect(second.data.id).not.toBe(first.data.id)
 })
 
-test('a supplied key is available on a failed request', async () => {
-    const { client } = await companyWithIdempotency(true)
-    const key = crypto.randomUUID()
-
-    const error = await client.withIdempotencyKey(key).events.create('unknownChart').catch(e => e)
-
-    expect(error.errors[0].code).toBe('CHART_NOT_FOUND')
-    expect(error.idempotencyKey).toBe(key)
-})
-
-test('a generated key is available on a failed request', async () => {
+test('the key is available on a failed request', async () => {
     const { client } = await companyWithIdempotency(true)
 
     const error = await client.events.create('unknownChart').catch(e => e)
 
+    expect(error.errors[0].code).toBe('CHART_NOT_FOUND')
     expect(error.idempotencyKey).toMatch(UUID_V4)
 })
