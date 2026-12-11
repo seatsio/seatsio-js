@@ -93,9 +93,7 @@ export class SeatsioClient {
     _setupIdempotencyKeyInterceptor () {
         this.client.interceptors.request.use((config: any) => {
             config.__callStartedAt ??= this._retryClock.now()
-            if (!config.__retryCount) {
-                config.__requestData = config.data
-            }
+            config.__requestData ??= config.data
             if (!SAFE_METHODS.includes(config.method?.toLowerCase())) {
                 config.maxRedirects = 0
                 config.__idempotencyKey ??= uuidV4()
