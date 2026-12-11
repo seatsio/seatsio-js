@@ -50,6 +50,16 @@ test('a retry sends the same body when the caller transforms the request', async
     expect(http.requests.map(r => r.data)).toEqual(['{"a":1}', '{"a":1}'])
 })
 
+test('a retry sends the body of the first attempt when the caller changes the data during the wait', async () => {
+    const http = new FakeHttp(queue(serverError(), json(200, '{}')))
+    const data = { a: 1 }
+    http.clock.beforeSleep = () => { data.a = 2 }
+
+    await http.client().client.post('/', data)
+
+    expect(http.requests.map(r => r.data)).toEqual(['{"a":1}', '{"a":1}'])
+})
+
 test('a write that keeps getting server errors has an unknown outcome', async () => {
     const http = new FakeHttp(() => serverError())
 
@@ -103,7 +113,7 @@ test('a server error with Retry-After waits at least that long', async () => {
 
 test.each([
     ['a server error', json(503, '{}', { 'Retry-After': '3600' })],
-    ['a key in use', { ...keyInUse(), headers: { ...keyInUse().headers, 'Retry-After': '3600' } }]
+    ['a key in use', keyInUse({ 'Retry-After': '3600' })]
 ] as [string, FakeReply][])('%s with a Retry-After over thirty seconds is not retried and has an unknown outcome', async (_, reply) => {
     const http = new FakeHttp(() => reply)
 
@@ -116,7 +126,7 @@ test.each([
 })
 
 test('a key in use with Retry-After waits at least that long', async () => {
-    const http = new FakeHttp(queue({ ...keyInUse(), headers: { ...keyInUse().headers, 'Retry-After': '7' } }, json(200, '{}')))
+    const http = new FakeHttp(queue(keyInUse({ 'Retry-After': '7' }), json(200, '{}')))
 
     await http.client().client.post('/', {})
 
@@ -324,11 +334,7 @@ test('no retry starts more than five minutes after the call started', async () =
 
 test('a retry whose wait overran the five-minute deadline is not sent', async () => {
     const http = new FakeHttp(() => reset())
-    const sleep = http.clock.sleep.bind(http.clock)
-    http.clock.sleep = async (ms, signal) => {
-        await sleep(ms, signal)
-        http.clock.time += FIVE_MINUTES
-    }
+    http.clock.beforeSleep = () => { http.clock.time += FIVE_MINUTES }
 
     const error = await http.client().client.post('/', {}).catch(e => e)
 

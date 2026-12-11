@@ -25,8 +25,8 @@ export function serverError (): FakeReply {
     return json(500, '{"errors": [], "requestId": "aRequestId"}')
 }
 
-export function keyInUse (): FakeReply {
-    return json(409, '{"errors": [{"code": "IDEMPOTENCY_KEY_IN_USE", "message": "A request with this Idempotency-Key is still being processed"}], "requestId": "aRequestId"}')
+export function keyInUse (headers: Record<string, string> = {}): FakeReply {
+    return json(409, '{"errors": [{"code": "IDEMPOTENCY_KEY_IN_USE", "message": "A request with this Idempotency-Key is still being processed"}], "requestId": "aRequestId"}', headers)
 }
 
 export function clientError (): FakeReply {

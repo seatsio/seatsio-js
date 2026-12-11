@@ -26,13 +26,16 @@ test('a lost response is retried automatically and creates one event', async () 
 })
 
 test('a lost response with retries turned off has an unknown outcome', async () => {
-    const { user, chartKey } = await TestUtils.createTestUserClientAndChart({ idempotencyEnabled: true })
-    proxy = await startProxyDroppingTheResponseOf(1, () => 1)
+    const { client, user, chartKey } = await TestUtils.createTestUserClientAndChart({ idempotencyEnabled: true })
+    let requests = 0
+    proxy = await startProxyDroppingTheResponseOf(1, () => ++requests)
     const clientViaProxy = new SeatsioClient(new Region(proxyUrl()), user.secretKey).setMaxRetries(0)
 
     const error = await clientViaProxy.events.create(chartKey).catch(e => e)
 
     expect(error.outcomeIsUnknown).toBe(true)
+    expect(requests).toBe(1)
+    expect(await allEventIds(client)).toHaveLength(1)
 })
 
 function proxyUrl () {
