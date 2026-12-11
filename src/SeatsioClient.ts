@@ -209,6 +209,9 @@ async function waitBeforeRetry (error: any, maxRetries: number, clock: RetryCloc
     } finally {
         cancellation.release()
     }
+    if (clock.now() > callStartedAt + RETRY_DEADLINE_MS) {
+        return false
+    }
     config.__retryCount = retryCount + 1
     config.__retryWaitMs = waited + wait
     return true

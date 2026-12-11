@@ -322,6 +322,21 @@ test('no retry starts more than five minutes after the call started', async () =
     expect(http.requests.length).toBeGreaterThan(1)
 })
 
+test('a retry whose wait overran the five-minute deadline is not sent', async () => {
+    const http = new FakeHttp(() => reset())
+    const sleep = http.clock.sleep.bind(http.clock)
+    http.clock.sleep = async (ms, signal) => {
+        await sleep(ms, signal)
+        http.clock.time += FIVE_MINUTES
+    }
+
+    const error = await http.client().client.post('/', {}).catch(e => e)
+
+    expect(http.requests).toHaveLength(1)
+    expect(error.code).toBe('ECONNRESET')
+    expect(error.outcomeIsUnknown).toBe(true)
+})
+
 test('a call that took more than five minutes is not retried', async () => {
     const http = new FakeHttp(() => {
         http.clock.time += FIVE_MINUTES
