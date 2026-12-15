@@ -6,6 +6,7 @@ import type { RetryClock } from '../../src/utilities/RetryClock.js'
 export interface FakeReply {
     status: number
     failure?: string
+    failureMessage?: string
     statusText?: string
     body?: string
     headers?: Record<string, string>
@@ -43,6 +44,10 @@ export function clientError (): FakeReply {
 
 export function connectionFailure (code: string): FakeReply {
     return { status: 0, failure: code }
+}
+
+export function clientTimeout (code: string): FakeReply {
+    return { status: 0, failure: code, failureMessage: 'timeout of 10000ms exceeded' }
 }
 
 export const refused = () => connectionFailure('ECONNREFUSED')
@@ -102,7 +107,7 @@ export class FakeHttp {
         this.requests.push(config)
         const reply = this.server(config, this.requests.length)
         if (reply.failure) {
-            return Promise.reject(new AxiosError('Connection failure ' + reply.failure, reply.failure, config, {}))
+            return Promise.reject(new AxiosError(reply.failureMessage ?? 'Connection failure ' + reply.failure, reply.failure, config, {}))
         }
         const response = {
             data: reply.body ?? '',

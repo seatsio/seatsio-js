@@ -31,7 +31,7 @@ const NOT_RETRYABLE_CODES = new Set([
 
 const NOT_THE_OUTCOME_STATUSES = new Set([401, 403, 407])
 
-const TIMEOUT_CODES = new Set(['ECONNABORTED', 'ETIMEDOUT'])
+const CLIENT_TIMEOUT_MESSAGE = /^timeout of \d+ms exceeded/
 
 export function errorStatus (error: any): number | undefined {
     const status = error.response?.status
@@ -89,7 +89,7 @@ export function isRetryable (error: any): boolean {
 }
 
 function timedOut (error: any): boolean {
-    return TIMEOUT_CODES.has(error.code)
+    return error.code === 'ECONNABORTED' || (error.code === 'ETIMEDOUT' && CLIENT_TIMEOUT_MESSAGE.test(String(error.message)))
 }
 
 function keyWasHonoured (response: any): boolean {

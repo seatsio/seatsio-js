@@ -1,5 +1,5 @@
 import axios, { AxiosError, AxiosHeaders } from 'axios'
-import { clientError, connectionFailure, executedServerError, FakeHttp, type FakeReply, json, keyInUse, keyStatus, queue, rateLimited, refused, reset, serverError } from './support/fakeHttp.js'
+import { clientError, clientTimeout, connectionFailure, executedServerError, FakeHttp, type FakeReply, json, keyInUse, keyStatus, queue, rateLimited, refused, reset, serverError } from './support/fakeHttp.js'
 import { UUID_V4 } from './support/uuid.js'
 
 const FIVE_MINUTES = 5 * 60 * 1000
@@ -15,8 +15,8 @@ function expectOneKeyForEveryAttempt (http: FakeHttp) {
 }
 
 const timeouts: [string, FakeReply][] = [
-    ['a timeout', connectionFailure('ECONNABORTED')],
-    ['a clarified timeout', connectionFailure('ETIMEDOUT')]
+    ['a timeout', clientTimeout('ECONNABORTED')],
+    ['a clarified timeout', clientTimeout('ETIMEDOUT')]
 ]
 
 const lostResponsesOtherThanTimeouts: [string, FakeReply][] = [
@@ -294,6 +294,15 @@ test.each(timeouts)('a read that fails with %s is not retried', async (_, failur
     expect(http.requests).toHaveLength(1)
     expect(http.clock.sleeps).toEqual([])
     expect(error.code).toBe(failure.failure)
+})
+
+test('a read whose connection timed out before it was made is retried', async () => {
+    const http = new FakeHttp(queue(connectionFailure('ETIMEDOUT'), json(200, '{}')))
+
+    await http.client().client.get('/')
+
+    expect(http.requests).toHaveLength(2)
+    expect(http.clock.sleeps).toHaveLength(1)
 })
 
 test.each(lostResponses)('a write that fails with %s is not retried and has an unknown outcome', async (_, failure) => {
