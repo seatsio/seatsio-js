@@ -21,6 +21,7 @@ const timeouts: [string, FakeReply][] = [
 
 const lostResponsesOtherThanTimeouts: [string, FakeReply][] = [
     ['a connection reset', reset()],
+    ['a socket timeout', connectionFailure('ETIMEDOUT')],
     ['a broken pipe', connectionFailure('EPIPE')],
     ['a browser network error', connectionFailure('ERR_NETWORK')],
     ['a TLS error after the handshake', connectionFailure('ERR_SSL_DECRYPTION_FAILED_OR_BAD_RECORD_MAC')]
@@ -294,15 +295,6 @@ test.each(timeouts)('a read that fails with %s is not retried', async (_, failur
     expect(http.requests).toHaveLength(1)
     expect(http.clock.sleeps).toEqual([])
     expect(error.code).toBe(failure.failure)
-})
-
-test('a read whose connection timed out before it was made is retried', async () => {
-    const http = new FakeHttp(queue(connectionFailure('ETIMEDOUT'), json(200, '{}')))
-
-    await http.client().client.get('/')
-
-    expect(http.requests).toHaveLength(2)
-    expect(http.clock.sleeps).toHaveLength(1)
 })
 
 test.each(lostResponses)('a write that fails with %s is not retried and has an unknown outcome', async (_, failure) => {
