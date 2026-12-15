@@ -77,7 +77,7 @@ export function isRetryable (error: any): boolean {
     const status = errorStatus(error)
     const write = isWrite(error.config?.method)
     if (status === undefined) {
-        return isRetryableFailure(error) && (write ? neverSent(error) : !timedOut(error))
+        return isRetryableFailure(error) && (write ? neverSent(error) : !clientTimerFired(error))
     }
     if (status === 429 || isIdempotencyKeyInUse(error.response)) {
         return true
@@ -88,7 +88,7 @@ export function isRetryable (error: any): boolean {
     return !write || keyWasHonoured(error.response)
 }
 
-function timedOut (error: any): boolean {
+function clientTimerFired (error: any): boolean {
     return error.code === 'ECONNABORTED' || (error.code === 'ETIMEDOUT' && CLIENT_TIMEOUT_MESSAGE.test(String(error.message)))
 }
 
