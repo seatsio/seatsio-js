@@ -31,7 +31,13 @@ const neverSent: [string, FakeReply][] = [
     ['an unreachable network', connectionFailure('ENETUNREACH')],
     ['an invalid certificate', connectionFailure('ERR_TLS_CERT_ALTNAME_INVALID')],
     ['a TLS handshake timeout', connectionFailure('ERR_TLS_HANDSHAKE_TIMEOUT')],
-    ['an expired certificate', connectionFailure('CERT_HAS_EXPIRED')]
+    ['an expired certificate', connectionFailure('CERT_HAS_EXPIRED')],
+    ['a certificate that is not valid yet', connectionFailure('CERT_NOT_YET_VALID')],
+    ['a self-signed certificate', connectionFailure('DEPTH_ZERO_SELF_SIGNED_CERT')],
+    ['a self-signed certificate in the chain', connectionFailure('SELF_SIGNED_CERT_IN_CHAIN')],
+    ['a certificate whose issuer is unknown', connectionFailure('UNABLE_TO_GET_ISSUER_CERT_LOCALLY')],
+    ['a certificate that cannot be verified', connectionFailure('UNABLE_TO_VERIFY_LEAF_SIGNATURE')],
+    ['a local address that is not available', connectionFailure('EADDRNOTAVAIL')]
 ]
 
 test('a server error that executed a write under its key is retried with the same key', async () => {
