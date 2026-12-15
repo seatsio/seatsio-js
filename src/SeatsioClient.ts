@@ -15,14 +15,13 @@ import { Workspaces } from './Workspaces/Workspaces.js'
 import { type RetryClock, systemRetryClock } from './utilities/RetryClock.js'
 import { uuidV4 } from './utilities/uuidV4.js'
 import { IDEMPOTENCY_KEY_HEADER } from './utilities/idempotencyKeyHeader.js'
-import { errorStatus, isRetryable, outcomeIsUnknownAfter, retryAfterMs } from './utilities/attempts.js'
+import { errorStatus, isRetryable, isWrite, outcomeIsUnknownAfter, retryAfterMs } from './utilities/attempts.js'
 
 const TEN_SECONDS = 10000
 const MAX_RETRY_AFTER_MS = 30000
 const MAX_TOTAL_RETRY_WAIT_MS = 60000
 const SERVER_KEY_RETENTION_MS = 10 * 60 * 1000
 const RETRY_DEADLINE_MS = SERVER_KEY_RETENTION_MS / 2
-const SAFE_METHODS = ['get', 'head', 'options', 'trace']
 
 export class SeatsioClient {
     accounts: Accounts
@@ -93,7 +92,7 @@ export class SeatsioClient {
     _setupIdempotencyKeyInterceptor () {
         this.client.interceptors.request.use((config: any) => {
             config.__callStartedAt ??= this._retryClock.now()
-            if (!SAFE_METHODS.includes(config.method?.toLowerCase())) {
+            if (isWrite(config.method)) {
                 config.maxRedirects = 0
                 config.__idempotencyKey ??= uuidV4()
                 config.headers.set(IDEMPOTENCY_KEY_HEADER, config.__idempotencyKey, true)

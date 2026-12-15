@@ -65,17 +65,37 @@ export function outcomeIsUnknownAfter (error: any, outcomeWasUnknown: boolean): 
     return unknown || (outcomeWasUnknown && keyWasIgnored(error.response))
 }
 
+const SAFE_METHODS = new Set(['get', 'head', 'options', 'trace'])
+
+export function isWrite (method: string | undefined): boolean {
+    return !SAFE_METHODS.has(String(method ?? '').toLowerCase())
+}
+
 export function isRetryable (error: any): boolean {
     const status = errorStatus(error)
     if (status === undefined) {
         return isRetryableFailure(error)
     }
-    return status === 429 || (status >= 500 && !keyWasIgnored(error.response)) || isIdempotencyKeyInUse(error.response)
+    if (status === 429 || isIdempotencyKeyInUse(error.response)) {
+        return true
+    }
+    if (status < 500) {
+        return false
+    }
+    return !isWrite(error.config?.method) || keyWasHonoured(error.response)
+}
+
+function keyWasHonoured (response: any): boolean {
+    return keyStatusOf(response) === 'executed'
 }
 
 function keyWasIgnored (response: any): boolean {
+    return keyStatusOf(response) === 'ignored'
+}
+
+function keyStatusOf (response: any): string | undefined {
     const status = AxiosHeaders.from(response?.headers ?? {}).get('Idempotency-Key-Status')
-    return typeof status === 'string' && status.trim().toLowerCase() === 'ignored'
+    return typeof status === 'string' ? status.trim().toLowerCase() : undefined
 }
 
 export function retryAfterMs (response: any) {

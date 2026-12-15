@@ -1,5 +1,5 @@
 import axios, { AxiosError, AxiosHeaders } from 'axios'
-import { clientError, connectionFailure, FakeHttp, type FakeReply, json, keyInUse, queue, rateLimited, refused, reset, serverError } from './support/fakeHttp.js'
+import { clientError, connectionFailure, executedServerError, FakeHttp, type FakeReply, json, keyInUse, keyStatus, queue, rateLimited, refused, reset, serverError } from './support/fakeHttp.js'
 import { UUID_V4 } from './support/uuid.js'
 
 const FIVE_MINUTES = 5 * 60 * 1000
@@ -34,8 +34,8 @@ const neverSent: [string, FakeReply][] = [
     ['an expired certificate', connectionFailure('CERT_HAS_EXPIRED')]
 ]
 
-test('a server error on a write is retried with the same key', async () => {
-    const http = new FakeHttp(queue(serverError(), serverError(), json(200, '{}')))
+test('a server error that executed a write under its key is retried with the same key', async () => {
+    const http = new FakeHttp(queue(executedServerError(), executedServerError(), json(200, '{}')))
 
     await http.client().client.post('/', {})
 
@@ -44,7 +44,7 @@ test('a server error on a write is retried with the same key', async () => {
 })
 
 test('a retry sends the same body when the caller transforms the request', async () => {
-    const http = new FakeHttp(queue(serverError(), json(200, '{}')))
+    const http = new FakeHttp(queue(executedServerError(), json(200, '{}')))
     const transformRequest = (data: any) => JSON.stringify(data)
 
     await http.client().client.post('/', { a: 1 }, { transformRequest })
@@ -53,7 +53,7 @@ test('a retry sends the same body when the caller transforms the request', async
 })
 
 test('a retry sends the body of the first attempt when the transform changes it each time', async () => {
-    const http = new FakeHttp(queue(serverError(), json(200, '{}')))
+    const http = new FakeHttp(queue(executedServerError(), json(200, '{}')))
     let calls = 0
     const transformRequest = (data: any) => JSON.stringify({ ...data, nonce: calls++ })
 
@@ -63,7 +63,7 @@ test('a retry sends the body of the first attempt when the transform changes it 
 })
 
 test('a retry sends the body of the first attempt when the caller changes the data during the wait', async () => {
-    const http = new FakeHttp(queue(serverError(), json(200, '{}')))
+    const http = new FakeHttp(queue(executedServerError(), json(200, '{}')))
     const data = { a: 1 }
     http.clock.beforeSleep = () => { data.a = 2 }
 
@@ -72,13 +72,31 @@ test('a retry sends the body of the first attempt when the caller changes the da
     expect(http.requests.map(r => r.data)).toEqual(['{"a":1}', '{"a":1}'])
 })
 
-test('a write that keeps getting server errors has an unknown outcome', async () => {
-    const http = new FakeHttp(() => serverError())
+test('a write that keeps getting server errors that executed it under its key has an unknown outcome', async () => {
+    const http = new FakeHttp(() => executedServerError())
 
     const error = await http.client().client.post('/', {}).catch(e => e)
 
     expect(http.requests).toHaveLength(6)
     expect(error.status).toBe(500)
+    expect(error.outcomeIsUnknown).toBe(true)
+    expect(error.idempotencyKey).toBe(http.sentHeader(1, 'Idempotency-Key'))
+})
+
+test.each([
+    ['a server error without Idempotency-Key-Status', serverError()],
+    ['a bad gateway', json(502, '<html>Bad Gateway</html>', { 'Content-Type': 'text/html' })],
+    ['a service unavailable from a load balancer', json(503, '<html>Service Unavailable</html>', { 'Content-Type': 'text/html' })],
+    ['a gateway timeout', json(504, '<html>Gateway Timeout</html>', { 'Content-Type': 'text/html' })],
+    ['a server error marked replayed', keyStatus(serverError(), 'replayed')]
+] as [string, FakeReply][])('%s on a write is not retried and has an unknown outcome', async (_, reply) => {
+    const http = new FakeHttp(() => reply)
+
+    const error = await http.client().client.post('/', {}).catch(e => e)
+
+    expect(http.requests).toHaveLength(1)
+    expect(http.clock.sleeps).toEqual([])
+    expect(error.status).toBe(reply.status)
     expect(error.outcomeIsUnknown).toBe(true)
     expect(error.idempotencyKey).toBe(http.sentHeader(1, 'Idempotency-Key'))
 })
@@ -102,7 +120,7 @@ test('a read never has an unknown outcome', async () => {
 })
 
 test('waits before retrying a server error with the same backoff as a 429', async () => {
-    const http = new FakeHttp(() => serverError())
+    const http = new FakeHttp(() => executedServerError())
 
     await http.client().client.post('/', {}).catch(e => e)
 
@@ -116,7 +134,7 @@ test('waits before retrying a server error with the same backoff as a 429', asyn
 })
 
 test('a server error with Retry-After waits at least that long', async () => {
-    const http = new FakeHttp(queue(json(503, '{}', { 'Retry-After': '7' }), json(200, '{}')))
+    const http = new FakeHttp(queue(json(503, '{}', { 'Retry-After': '7', 'Idempotency-Key-Status': 'executed' }), json(200, '{}')))
 
     await http.client().client.post('/', {})
 
@@ -124,7 +142,7 @@ test('a server error with Retry-After waits at least that long', async () => {
 })
 
 test.each([
-    ['a server error', json(503, '{}', { 'Retry-After': '3600' })],
+    ['a server error', json(503, '{}', { 'Retry-After': '3600', 'Idempotency-Key-Status': 'executed' })],
     ['a key in use', keyInUse({ 'Retry-After': '3600' })]
 ] as [string, FakeReply][])('%s with a Retry-After over thirty seconds is not retried and has an unknown outcome', async (_, reply) => {
     const http = new FakeHttp(() => reply)
@@ -285,7 +303,7 @@ test('a successful response whose body was cut off is retried, and has an unknow
 })
 
 test('a server error followed by a refused connection keeps the outcome unknown', async () => {
-    const http = new FakeHttp(queue(serverError(), refused()))
+    const http = new FakeHttp(queue(executedServerError(), refused()))
 
     const error = await http.client().setMaxRetries(1).client.post('/', {}).catch(e => e)
 
@@ -312,7 +330,7 @@ test('a lost response followed by a Retry-After over thirty seconds keeps the ou
 })
 
 test('a server error followed by a client error has a known outcome', async () => {
-    const http = new FakeHttp(queue(serverError(), clientError()))
+    const http = new FakeHttp(queue(executedServerError(), clientError()))
 
     const error = await http.client().client.post('/', {}).catch(e => e)
 
@@ -322,7 +340,7 @@ test('a server error followed by a client error has a known outcome', async () =
 })
 
 test('a server error followed by a success resolves', async () => {
-    const http = new FakeHttp(queue(serverError(), json(200, '{"id": 1}')))
+    const http = new FakeHttp(queue(executedServerError(), json(200, '{"id": 1}')))
 
     const response = await http.client().client.post('/', {})
 
@@ -368,7 +386,7 @@ test('a call that took more than five minutes is not retried', async () => {
 })
 
 test.each([
-    ['a server error', serverError()],
+    ['a server error', executedServerError()],
     ['a key in use', keyInUse()],
     ['a lost response', reset()],
     ['a refused connection', refused()],
@@ -423,10 +441,6 @@ test('a request that fails before it is sent is not retried and has a known outc
     expect(error.outcomeIsUnknown).toBe(false)
 })
 
-function keyStatus (reply: FakeReply, status: string): FakeReply {
-    return { ...reply, headers: { ...reply.headers, 'Idempotency-Key-Status': status } }
-}
-
 test.each([['ignored'], [' Ignored ']])('a server error that answered Idempotency-Key-Status %j is not retried and has an unknown outcome', async (status) => {
     const http = new FakeHttp(() => keyStatus(serverError(), status))
 
@@ -438,8 +452,8 @@ test.each([['ignored'], [' Ignored ']])('a server error that answered Idempotenc
     expect(error.outcomeIsUnknown).toBe(true)
 })
 
-test('a server error that honoured the key is retried', async () => {
-    const http = new FakeHttp(queue(keyStatus(serverError(), 'executed'), json(200, '{}')))
+test.each([['executed'], [' Executed ']])('a server error that answered Idempotency-Key-Status %j is retried', async (status) => {
+    const http = new FakeHttp(queue(keyStatus(serverError(), status), json(200, '{}')))
 
     await http.client().client.post('/', {})
 

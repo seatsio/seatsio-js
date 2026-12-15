@@ -21,8 +21,16 @@ export function rateLimited (headers: Record<string, string> = {}): FakeReply {
     return json(429, '{"errors": [{"code": "RATE_LIMIT_EXCEEDED", "message": "RATE_LIMIT_EXCEEDED"}], "requestId": "aRequestId"}', headers)
 }
 
-export function serverError (): FakeReply {
-    return json(500, '{"errors": [], "requestId": "aRequestId"}')
+export function serverError (headers: Record<string, string> = {}): FakeReply {
+    return json(500, '{"errors": [], "requestId": "aRequestId"}', headers)
+}
+
+export function keyStatus (reply: FakeReply, status: string): FakeReply {
+    return { ...reply, headers: { ...reply.headers, 'Idempotency-Key-Status': status } }
+}
+
+export function executedServerError (): FakeReply {
+    return keyStatus(serverError(), 'executed')
 }
 
 export function keyInUse (headers: Record<string, string> = {}): FakeReply {
