@@ -412,7 +412,7 @@ test('maxRetries 0 turns off retrying a lost response on a read', async () => {
     expect(http.clock.sleeps).toEqual([])
 })
 
-test('a request that the caller cancels is not retried', async () => {
+test.each([['get'], ['post']])('a %s that the caller cancels is not retried', async (method) => {
     const controller = new AbortController()
     const http = new FakeHttp(() => json(200, '{}'))
     const client = http.client()
@@ -422,19 +422,19 @@ test('a request that the caller cancels is not retried', async () => {
         return Promise.reject(new axios.CanceledError(undefined, config, {}))
     }
 
-    const error = await client.client.post('/', {}, { signal: controller.signal }).catch(e => e)
+    const error = await client.client.request({ method, url: '/', data: {}, signal: controller.signal }).catch(e => e)
 
     expect(axios.isCancel(error)).toBe(true)
     expect(http.requests).toHaveLength(1)
 })
 
-test.each([
-    ['ERR_BAD_OPTION'], ['ERR_BAD_OPTION_VALUE'], ['ERR_BAD_REQUEST'], ['ERR_INVALID_URL'], ['ERR_NOT_SUPPORT'],
-    ['ERR_DEPRECATED'], ['ERR_FR_TOO_MANY_REDIRECTS'], ['ERR_FORM_DATA_DEPTH_EXCEEDED']
-])('a request that fails with %s is not retried', async (code) => {
+test.each(['get', 'post'].flatMap(method => [
+    'ERR_BAD_OPTION', 'ERR_BAD_OPTION_VALUE', 'ERR_BAD_REQUEST', 'ERR_INVALID_URL', 'ERR_NOT_SUPPORT',
+    'ERR_DEPRECATED', 'ERR_FR_TOO_MANY_REDIRECTS', 'ERR_FORM_DATA_DEPTH_EXCEEDED'
+].map(code => [method, code])))('a %s that fails with %s is not retried', async (method, code) => {
     const http = new FakeHttp(() => connectionFailure(code))
 
-    await http.client().client.post('/', {}).catch(e => e)
+    await http.client().client.request({ method, url: '/', data: {} }).catch(e => e)
 
     expect(http.requests).toHaveLength(1)
 })
