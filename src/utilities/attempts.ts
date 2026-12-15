@@ -40,7 +40,7 @@ export function errorStatus (error: any): number | undefined {
 
 export function neverSent (error: any): boolean {
     const code = String(error.code ?? '')
-    return !error.request || NEVER_SENT_CODES.has(code)
+    return (!error.request && !error.response) || NEVER_SENT_CODES.has(code)
 }
 
 export function isRetryableFailure (error: any): boolean {

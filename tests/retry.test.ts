@@ -131,6 +131,18 @@ test('a server error on a read is retried', async () => {
     expect(http.requests).toHaveLength(2)
 })
 
+test('a write whose successful response fails strict JSON parsing is not retried and has an unknown outcome', async () => {
+    const http = new FakeHttp(() => json(200, 'not json'))
+    const client = http.client()
+    client.client.defaults.transitional = { ...client.client.defaults.transitional, silentJSONParsing: false }
+
+    const error = await client.client.post('/', {}, { responseType: 'json' }).catch(e => e)
+
+    expect(http.requests).toHaveLength(1)
+    expect(error.code).toBe('ERR_BAD_RESPONSE')
+    expect(error.outcomeIsUnknown).toBe(true)
+})
+
 test('a read never has an unknown outcome', async () => {
     const http = new FakeHttp(() => serverError())
 
