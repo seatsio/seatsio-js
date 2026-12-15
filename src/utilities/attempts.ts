@@ -73,8 +73,9 @@ export function isWrite (method: string | undefined): boolean {
 
 export function isRetryable (error: any): boolean {
     const status = errorStatus(error)
+    const write = isWrite(error.config?.method)
     if (status === undefined) {
-        return isRetryableFailure(error)
+        return isRetryableFailure(error) && (!write || neverSent(error))
     }
     if (status === 429 || isIdempotencyKeyInUse(error.response)) {
         return true
@@ -82,7 +83,7 @@ export function isRetryable (error: any): boolean {
     if (status < 500) {
         return false
     }
-    return !isWrite(error.config?.method) || keyWasHonoured(error.response)
+    return !write || keyWasHonoured(error.response)
 }
 
 function keyWasHonoured (response: any): boolean {

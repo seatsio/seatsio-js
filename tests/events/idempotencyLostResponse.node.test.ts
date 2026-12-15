@@ -12,24 +12,11 @@ afterEach(() => {
     proxy?.close()
 })
 
-test('a lost response is retried automatically and creates one event', async () => {
-    const { client, user, chartKey } = await TestUtils.createTestUserClientAndChart({ idempotencyEnabled: true })
-    let requests = 0
-    proxy = await startProxyDroppingTheResponseOf(2, () => ++requests)
-    const clientViaProxy = new SeatsioClient(new Region(proxyUrl()), user.secretKey)
-
-    const first = await clientViaProxy.events.create(chartKey)
-    const second = await clientViaProxy.events.create(chartKey)
-
-    expect(requests).toBe(3)
-    expect(await allEventIds(client)).toEqual([first.id, second.id].sort())
-})
-
-test('a lost response with retries turned off has an unknown outcome', async () => {
-    const { client, user, chartKey } = await TestUtils.createTestUserClientAndChart({ idempotencyEnabled: true })
+test.each([[true], [false]])('a lost response is not retried and has an unknown outcome (idempotency enabled: %s)', async (idempotencyEnabled) => {
+    const { client, user, chartKey } = await TestUtils.createTestUserClientAndChart(idempotencyEnabled ? { idempotencyEnabled: true } : {})
     let requests = 0
     proxy = await startProxyDroppingTheResponseOf(1, () => ++requests)
-    const clientViaProxy = new SeatsioClient(new Region(proxyUrl()), user.secretKey).setMaxRetries(0)
+    const clientViaProxy = new SeatsioClient(new Region(proxyUrl()), user.secretKey)
 
     const error = await clientViaProxy.events.create(chartKey).catch(e => e)
 

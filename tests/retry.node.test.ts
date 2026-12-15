@@ -44,20 +44,19 @@ function ok (response: ServerResponse) {
     response.end('{"ok": true}')
 }
 
-test('the HTTP library does not resend a write by itself: a connection reset gives one request per attempt', async () => {
+test('a write whose connection is reset is sent once, not resent by the HTTP library or retried', async () => {
     const received = await serve(request => request.socket.destroy())
     const client = clientFor(port()).setMaxRetries(2)
 
     const error = await client.client.post('/events', {}).catch(e => e)
 
-    expect(received).toHaveLength(3)
-    expect(new Set(received.map(r => r.idempotencyKey)).size).toBe(1)
+    expect(received).toHaveLength(1)
     expect(error.code).toBe('ECONNRESET')
     expect(error.outcomeIsUnknown).toBe(true)
 })
 
-test('a response whose body is cut off is retried with the same key', async () => {
-    const received = await serve((request, response, requestNumber) => {
+function cutOffOnce () {
+    return serve((request, response, requestNumber) => {
         if (requestNumber === 1) {
             response.writeHead(200, { 'Content-Type': 'application/json', 'Content-Length': '100' })
             response.write('{"ok"')
@@ -66,29 +65,56 @@ test('a response whose body is cut off is retried with the same key', async () =
         }
         ok(response)
     })
+}
 
-    const response = await clientFor(port()).client.post('/events', {})
+test('a write whose response body is cut off is not retried and has an unknown outcome', async () => {
+    const received = await cutOffOnce()
+
+    const error = await clientFor(port()).client.post('/events', {}).catch(e => e)
+
+    expect(received).toHaveLength(1)
+    expect(received[0].idempotencyKey).toMatch(UUID_V4)
+    expect(error.outcomeIsUnknown).toBe(true)
+})
+
+test('a read whose response body is cut off is retried', async () => {
+    const received = await cutOffOnce()
+
+    const response = await clientFor(port()).client.get('/events')
 
     expect(response.data).toEqual({ ok: true })
     expect(received).toHaveLength(2)
-    expect(received[0].idempotencyKey).toMatch(UUID_V4)
-    expect(received[1].idempotencyKey).toBe(received[0].idempotencyKey)
 })
 
-test('a write whose response times out is retried with the same key', async () => {
-    const received = await serve((_, response, requestNumber) => {
+function answersAfterTheFirstRequest () {
+    return serve((_, response, requestNumber) => {
         if (requestNumber > 1) {
             ok(response)
         }
     })
+}
+
+test('a write whose response times out is not retried and has an unknown outcome', async () => {
+    const received = await answersAfterTheFirstRequest()
     const client = clientFor(port())
     client.client.defaults.timeout = 200
 
-    const response = await client.client.post('/events', {})
+    const error = await client.client.post('/events', {}).catch(e => e)
+
+    expect(received).toHaveLength(1)
+    expect(error.code).toBe('ECONNABORTED')
+    expect(error.outcomeIsUnknown).toBe(true)
+})
+
+test('a read whose response times out is retried', async () => {
+    const received = await answersAfterTheFirstRequest()
+    const client = clientFor(port())
+    client.client.defaults.timeout = 200
+
+    const response = await client.client.get('/events')
 
     expect(response.data).toEqual({ ok: true })
     expect(received).toHaveLength(2)
-    expect(received[1].idempotencyKey).toBe(received[0].idempotencyKey)
 })
 
 test('a write to a closed port is retried and has a known outcome', async () => {

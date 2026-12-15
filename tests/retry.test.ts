@@ -265,41 +265,45 @@ test.each(lostResponses)('a read that fails with %s is retried', async (_, failu
     expect(http.clock.sleeps).toHaveLength(1)
 })
 
-test.each(lostResponses)('a write that fails with %s is retried with the same key', async (_, failure) => {
-    const http = new FakeHttp(queue(failure, json(200, '{}')))
-
-    await http.client().client.post('/', {})
-
-    expect(http.requests).toHaveLength(2)
-    expectOneKeyForEveryAttempt(http)
-})
-
-test.each(lostResponses)('a write that keeps failing with %s has an unknown outcome', async (_, failure) => {
+test.each(lostResponses)('a write that fails with %s is not retried and has an unknown outcome', async (_, failure) => {
     const http = new FakeHttp(() => failure)
 
     const error = await http.client().client.post('/', {}).catch(e => e)
 
-    expect(http.requests).toHaveLength(6)
+    expect(http.requests).toHaveLength(1)
+    expect(http.clock.sleeps).toEqual([])
     expect(error.isAxiosError).toBe(true)
     expect(error.code).toBe(failure.failure)
     expect(error.outcomeIsUnknown).toBe(true)
     expect(error.idempotencyKey).toBe(http.sentHeader(1, 'Idempotency-Key'))
 })
 
-test('a successful response whose body was cut off is retried, and has an unknown outcome when that keeps happening', async () => {
-    const http = new FakeHttp(() => json(200, '{}'))
+function cutOffResponses (http: FakeHttp) {
     const client = http.client()
     client.client.defaults.adapter = config => {
         http.requests.push(config)
         const response = { data: undefined, status: 200, statusText: 'OK', headers: new AxiosHeaders(), config, request: {} }
         return Promise.reject(new AxiosError('stream has been aborted', AxiosError.ERR_BAD_RESPONSE, config, {}, response))
     }
+    return client
+}
 
-    const error = await client.client.post('/', {}).catch(e => e)
+test('a successful response to a write whose body was cut off is not retried and has an unknown outcome', async () => {
+    const http = new FakeHttp(() => json(200, '{}'))
 
-    expect(http.requests).toHaveLength(6)
+    const error = await cutOffResponses(http).client.post('/', {}).catch(e => e)
+
+    expect(http.requests).toHaveLength(1)
     expect(error.isAxiosError).toBe(true)
     expect(error.outcomeIsUnknown).toBe(true)
+})
+
+test('a successful response to a read whose body was cut off is retried', async () => {
+    const http = new FakeHttp(() => json(200, '{}'))
+
+    await cutOffResponses(http).client.get('/').catch(e => e)
+
+    expect(http.requests).toHaveLength(6)
 })
 
 test('a server error followed by a refused connection keeps the outcome unknown', async () => {
@@ -311,8 +315,8 @@ test('a server error followed by a refused connection keeps the outcome unknown'
     expect(error.outcomeIsUnknown).toBe(true)
 })
 
-test('a lost response followed by rate limiting keeps the outcome unknown', async () => {
-    const http = new FakeHttp(queue(reset(), rateLimited()))
+test('a server error followed by rate limiting keeps the outcome unknown', async () => {
+    const http = new FakeHttp(queue(executedServerError(), rateLimited()))
 
     const error = await http.client().setMaxRetries(1).client.post('/', {}).catch(e => e)
 
@@ -320,8 +324,8 @@ test('a lost response followed by rate limiting keeps the outcome unknown', asyn
     expect(error.outcomeIsUnknown).toBe(true)
 })
 
-test('a lost response followed by a Retry-After over thirty seconds keeps the outcome unknown', async () => {
-    const http = new FakeHttp(queue(reset(), rateLimited({ 'Retry-After': '3600' })))
+test('a server error followed by a Retry-After over thirty seconds keeps the outcome unknown', async () => {
+    const http = new FakeHttp(queue(executedServerError(), rateLimited({ 'Retry-After': '3600' })))
 
     const error = await http.client().client.post('/', {}).catch(e => e)
 
@@ -350,33 +354,33 @@ test('a server error followed by a success resolves', async () => {
 test('no retry starts more than five minutes after the call started', async () => {
     const http = new FakeHttp((_, requestNumber) => {
         http.clock.time += requestNumber === 1 ? FIVE_MINUTES - 1000 : 0
-        return reset()
+        return executedServerError()
     })
 
     const error = await http.client().client.post('/', {}).catch(e => e)
 
     expect(http.clock.time).toBeLessThanOrEqual(FIVE_MINUTES)
-    expect(error.code).toBe('ECONNRESET')
+    expect(error.status).toBe(500)
     expect(error.outcomeIsUnknown).toBe(true)
     expect(http.requests.length).toBeLessThan(6)
     expect(http.requests.length).toBeGreaterThan(1)
 })
 
 test('a retry whose wait overran the five-minute deadline is not sent', async () => {
-    const http = new FakeHttp(() => reset())
+    const http = new FakeHttp(() => executedServerError())
     http.clock.beforeSleep = () => { http.clock.time += FIVE_MINUTES }
 
     const error = await http.client().client.post('/', {}).catch(e => e)
 
     expect(http.requests).toHaveLength(1)
-    expect(error.code).toBe('ECONNRESET')
+    expect(error.status).toBe(500)
     expect(error.outcomeIsUnknown).toBe(true)
 })
 
 test('a call that took more than five minutes is not retried', async () => {
     const http = new FakeHttp(() => {
         http.clock.time += FIVE_MINUTES
-        return reset()
+        return executedServerError()
     })
 
     await http.client().client.post('/', {}).catch(e => e)
@@ -388,13 +392,21 @@ test('a call that took more than five minutes is not retried', async () => {
 test.each([
     ['a server error', executedServerError()],
     ['a key in use', keyInUse()],
-    ['a lost response', reset()],
     ['a refused connection', refused()],
     ['a 429', rateLimited()]
 ] as [string, FakeReply][])('maxRetries 0 turns off retrying %s', async (_, reply) => {
     const http = new FakeHttp(() => reply)
 
     await http.client().setMaxRetries(0).client.post('/', {}).catch(e => e)
+
+    expect(http.requests).toHaveLength(1)
+    expect(http.clock.sleeps).toEqual([])
+})
+
+test('maxRetries 0 turns off retrying a lost response on a read', async () => {
+    const http = new FakeHttp(() => reset())
+
+    await http.client().setMaxRetries(0).client.get('/').catch(e => e)
 
     expect(http.requests).toHaveLength(1)
     expect(http.clock.sleeps).toEqual([])
@@ -468,8 +480,8 @@ test('a rate-limited write that ignored the key is retried', async () => {
     expect(http.requests).toHaveLength(2)
 })
 
-test.each(lostResponses)('%s followed by a client error that ignored the key keeps the outcome unknown', async (_, lost) => {
-    const http = new FakeHttp(queue(lost, keyStatus(clientError(), 'ignored')))
+test('a server error followed by a client error that ignored the key keeps the outcome unknown', async () => {
+    const http = new FakeHttp(queue(executedServerError(), keyStatus(clientError(), 'ignored')))
 
     const error = await http.client().client.post('/', {}).catch(e => e)
 
@@ -487,8 +499,8 @@ test('a client error that ignored the key on the first attempt has a known outco
     expect(error.outcomeIsUnknown).toBe(false)
 })
 
-test.each([[401], [403], [407]])('a lost response followed by a %i keeps the outcome unknown', async (status) => {
-    const http = new FakeHttp(queue(reset(), { status }))
+test.each([[401], [403], [407]])('a server error followed by a %i keeps the outcome unknown', async (status) => {
+    const http = new FakeHttp(queue(executedServerError(), { status }))
 
     const error = await http.client().client.post('/', {}).catch(e => e)
 
