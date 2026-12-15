@@ -324,7 +324,7 @@ Every `POST` and `DELETE` request is sent with an `Idempotency-Key` header, a v4
 
 The client retries a request automatically, with the same idempotency key, when:
 
-- the request didn't reach the server (for example, the connection was refused);
+- the request didn't reach the server (for example, the connection was refused). In a browser, a refused `POST` or `DELETE` is not retried: the browser reports it like a lost response;
 - the server was rate limiting (`429 - Too Many Requests`);
 - an earlier request with the same key was still being executed (`409` with error code `IDEMPOTENCY_KEY_IN_USE`);
 - the server had an internal error (`5xx`): a `GET` always, a `POST` or `DELETE` only when the response has `Idempotency-Key-Status: executed`, which means the server ran the write under its key and will replay or run it once on a retry;
