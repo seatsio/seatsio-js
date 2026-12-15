@@ -148,9 +148,12 @@ function retryInterceptor (axios: any, clock: () => RetryClock) {
         if (!isRetryable(error) || !await waitBeforeRetry(error, axios.maxRetries, clock())) {
             throw error
         }
-        // config.data is the body the first attempt sent, already transformed: send it as it is
-        return axios.request({ ...config, transformRequest: [] })
+        return axios.request(withTheBodyTheFirstAttemptSent(config))
     }
+}
+
+function withTheBodyTheFirstAttemptSent (config: any) {
+    return { ...config, transformRequest: [] }
 }
 
 async function waitBeforeRetry (error: any, maxRetries: number, clock: RetryClock): Promise<boolean> {
