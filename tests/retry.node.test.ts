@@ -106,15 +106,15 @@ test('a write whose response times out is not retried and has an unknown outcome
     expect(error.outcomeIsUnknown).toBe(true)
 })
 
-test('a read whose response times out is retried', async () => {
+test('a read whose response times out is not retried', async () => {
     const received = await answersAfterTheFirstRequest()
     const client = clientFor(port())
     client.client.defaults.timeout = 200
 
-    const response = await client.client.get('/events')
+    const error = await client.client.get('/events').catch(e => e)
 
-    expect(response.data).toEqual({ ok: true })
-    expect(received).toHaveLength(2)
+    expect(received).toHaveLength(1)
+    expect(error.code).toBe('ECONNABORTED')
 })
 
 test('a write to a closed port is retried and has a known outcome', async () => {

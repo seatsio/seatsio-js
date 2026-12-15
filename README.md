@@ -328,7 +328,7 @@ The client retries a request automatically, with the same idempotency key, when:
 - the server was rate limiting (`429 - Too Many Requests`);
 - an earlier request with the same key was still being executed (`409` with error code `IDEMPOTENCY_KEY_IN_USE`);
 - the server had an internal error (`5xx`): a `GET` always, a `POST` or `DELETE` only when the response has `Idempotency-Key-Status: executed`, which means the server ran the write under its key and will replay or run it once on a retry;
-- the response to a `GET` was lost (for example, a timeout or a connection reset).
+- the response to a `GET` was lost (for example, a connection reset). A `GET` that times out is not retried: a query that took too long once will most likely take too long again.
 
 A `POST` or `DELETE` is not retried after a lost response, or after a `5xx` without `Idempotency-Key-Status: executed` (for example, a `502` or `504` from a load balancer, or a `5xx` marked `ignored`). The write may have run, and if the server didn't honour the key, a retry would run it again. The promise is rejected at once with `outcomeIsUnknown` set to `true`.
 

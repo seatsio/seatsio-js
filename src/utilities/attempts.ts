@@ -31,6 +31,8 @@ const NOT_RETRYABLE_CODES = new Set([
 
 const NOT_THE_OUTCOME_STATUSES = new Set([401, 403, 407])
 
+const TIMEOUT_CODES = new Set(['ECONNABORTED', 'ETIMEDOUT'])
+
 export function errorStatus (error: any): number | undefined {
     const status = error.response?.status
     return typeof status === 'number' && (status < 200 || status >= 300) ? status : undefined
@@ -75,7 +77,7 @@ export function isRetryable (error: any): boolean {
     const status = errorStatus(error)
     const write = isWrite(error.config?.method)
     if (status === undefined) {
-        return isRetryableFailure(error) && (!write || neverSent(error))
+        return isRetryableFailure(error) && (write ? neverSent(error) : !timedOut(error))
     }
     if (status === 429 || isIdempotencyKeyInUse(error.response)) {
         return true
@@ -84,6 +86,10 @@ export function isRetryable (error: any): boolean {
         return false
     }
     return !write || keyWasHonoured(error.response)
+}
+
+function timedOut (error: any): boolean {
+    return TIMEOUT_CODES.has(error.code)
 }
 
 function keyWasHonoured (response: any): boolean {

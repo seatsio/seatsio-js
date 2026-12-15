@@ -14,14 +14,19 @@ function expectOneKeyForEveryAttempt (http: FakeHttp) {
     expect(new Set(keys).size).toBe(1)
 }
 
-const lostResponses: [string, FakeReply][] = [
+const timeouts: [string, FakeReply][] = [
+    ['a timeout', connectionFailure('ECONNABORTED')],
+    ['a clarified timeout', connectionFailure('ETIMEDOUT')]
+]
+
+const lostResponsesOtherThanTimeouts: [string, FakeReply][] = [
     ['a connection reset', reset()],
     ['a broken pipe', connectionFailure('EPIPE')],
-    ['a timeout', connectionFailure('ECONNABORTED')],
-    ['a clarified timeout', connectionFailure('ETIMEDOUT')],
     ['a browser network error', connectionFailure('ERR_NETWORK')],
     ['a TLS error after the handshake', connectionFailure('ERR_SSL_DECRYPTION_FAILED_OR_BAD_RECORD_MAC')]
 ]
+
+const lostResponses = [...timeouts, ...lostResponsesOtherThanTimeouts]
 
 const neverSent: [string, FakeReply][] = [
     ['a refused connection', refused()],
@@ -272,13 +277,23 @@ test('a read that is never sent is retried', async () => {
     expect(http.requests).toHaveLength(2)
 })
 
-test.each(lostResponses)('a read that fails with %s is retried', async (_, failure) => {
+test.each(lostResponsesOtherThanTimeouts)('a read that fails with %s is retried', async (_, failure) => {
     const http = new FakeHttp(queue(failure, json(200, '{}')))
 
     await http.client().client.get('/')
 
     expect(http.requests).toHaveLength(2)
     expect(http.clock.sleeps).toHaveLength(1)
+})
+
+test.each(timeouts)('a read that fails with %s is not retried', async (_, failure) => {
+    const http = new FakeHttp(queue(failure, json(200, '{}')))
+
+    const error = await http.client().client.get('/').catch(e => e)
+
+    expect(http.requests).toHaveLength(1)
+    expect(http.clock.sleeps).toEqual([])
+    expect(error.code).toBe(failure.failure)
 })
 
 test.each(lostResponses)('a write that fails with %s is not retried and has an unknown outcome', async (_, failure) => {
