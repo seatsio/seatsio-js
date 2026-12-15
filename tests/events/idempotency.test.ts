@@ -20,6 +20,8 @@ test('the same key replays the response', async () => {
 
     expect(second.data.id).toBe(first.data.id)
     expect(second.data.key).toBe(first.data.key)
+    expect(first.headers['idempotency-key-status']).toBe('executed')
+    expect(second.headers['idempotency-key-status']).toBe('replayed')
 })
 
 test('the same key with a different request is rejected', async () => {
@@ -40,6 +42,7 @@ test('the key is ignored when idempotency is not enabled for the company', async
     const second = await createEvent(user.secretKey, { chartKey }, key)
 
     expect(second.data.id).not.toBe(first.data.id)
+    expect(first.headers['idempotency-key-status']).toBe('ignored')
 })
 
 test('the key is available on a failed request', async () => {
