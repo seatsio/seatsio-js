@@ -43,6 +43,16 @@ test('a server error that executed a write under its key is retried with the sam
     expectOneKeyForEveryAttempt(http)
 })
 
+test('a retried write is still sent as JSON', async () => {
+    const http = new FakeHttp(queue(executedServerError(), json(200, '{}')))
+
+    await http.client().client.post('/', { a: 1 })
+
+    expect(http.requests.map(r => r.data)).toEqual(['{"a":1}', '{"a":1}'])
+    expect(http.sentHeader(1, 'Content-Type')).toMatch(/^application\/json/)
+    expect(http.sentHeader(2, 'Content-Type')).toBe(http.sentHeader(1, 'Content-Type'))
+})
+
 test('a retry sends the same body when the caller transforms the request', async () => {
     const http = new FakeHttp(queue(executedServerError(), json(200, '{}')))
     const transformRequest = (data: any) => JSON.stringify(data)
