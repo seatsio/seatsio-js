@@ -86,6 +86,35 @@ test('a read whose response body is cut off is retried', async () => {
     expect(received).toHaveLength(2)
 })
 
+function conflictingContentLengthOnce () {
+    return serve((request, response, requestNumber) => {
+        if (requestNumber === 1) {
+            request.socket.end('HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 2\r\nContent-Length: 3\r\nConnection: close\r\n\r\n{}')
+            return
+        }
+        ok(response)
+    })
+}
+
+test('a write whose response has conflicting Content-Length headers is not retried and has an unknown outcome', async () => {
+    const received = await conflictingContentLengthOnce()
+
+    const error = await clientFor(port()).client.post('/events', {}).catch(e => e)
+
+    expect(received).toHaveLength(1)
+    expect(error.code).toBe('HPE_UNEXPECTED_CONTENT_LENGTH')
+    expect(error.outcomeIsUnknown).toBe(true)
+})
+
+test('a read whose response has conflicting Content-Length headers is retried', async () => {
+    const received = await conflictingContentLengthOnce()
+
+    const response = await clientFor(port()).client.get('/events')
+
+    expect(response.data).toEqual({ ok: true })
+    expect(received).toHaveLength(2)
+})
+
 function answersAfterTheFirstRequest () {
     return serve((_, response, requestNumber) => {
         if (requestNumber > 1) {
