@@ -64,7 +64,7 @@ export function outcomeIsUnknownAfter (error: any, outcomeWasUnknown: boolean): 
         return outcomeWasUnknown
     }
     const unknown = status >= 500 || status < 400 || isIdempotencyKeyInUse(error.response)
-    return unknown || (outcomeWasUnknown && keyWasIgnored(error.response))
+    return unknown || (outcomeWasUnknown && !keyWasHandled(error.response))
 }
 
 const SAFE_METHODS = new Set(['get', 'head', 'options', 'trace'])
@@ -100,8 +100,9 @@ function keyWasHonoured (response: any): boolean {
     return keyStatusOf(response) === 'executed'
 }
 
-function keyWasIgnored (response: any): boolean {
-    return keyStatusOf(response) === 'ignored'
+function keyWasHandled (response: any): boolean {
+    const status = keyStatusOf(response)
+    return status !== undefined && status !== '' && status !== 'ignored'
 }
 
 function keyStatusOf (response: any): string | undefined {

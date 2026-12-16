@@ -427,14 +427,25 @@ test('a server error followed by a Retry-After over thirty seconds keeps the out
     expect(error.outcomeIsUnknown).toBe(true)
 })
 
-test('a server error followed by a client error has a known outcome', async () => {
-    const http = new FakeHttp(queue(executedServerError(), clientError()))
+test.each([
+    ['executed', keyStatus(clientError(), 'executed')],
+    ['reused', keyStatus(json(422, '{"errors": [{"code": "IDEMPOTENCY_KEY_REUSED", "message": "IDEMPOTENCY_KEY_REUSED"}]}'), 'reused')]
+] as [string, FakeReply][])('a server error followed by a client error marked %s has a known outcome', async (_, reply) => {
+    const http = new FakeHttp(queue(executedServerError(), reply))
 
     const error = await http.client().client.post('/', {}).catch(e => e)
 
     expect(http.requests).toHaveLength(2)
-    expect(error.errors[0].code).toBe('EVENT_NOT_FOUND')
     expect(error.outcomeIsUnknown).toBe(false)
+})
+
+test.each([[400], [404]])('a server error followed by a %i without Idempotency-Key-Status keeps the outcome unknown', async (status) => {
+    const http = new FakeHttp(queue(executedServerError(), { status }))
+
+    const error = await http.client().client.post('/', {}).catch(e => e)
+
+    expect(http.requests).toHaveLength(2)
+    expect(error.outcomeIsUnknown).toBe(true)
 })
 
 test('a server error followed by a success resolves', async () => {
