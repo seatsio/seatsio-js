@@ -15,10 +15,11 @@ import { Workspaces } from './Workspaces/Workspaces.js'
 import { type RetryClock, systemRetryClock } from './utilities/RetryClock.js'
 import { uuidV4 } from './utilities/uuidV4.js'
 import { IDEMPOTENCY_KEY_HEADER } from './utilities/idempotencyKeyHeader.js'
-import { errorStatus, isRetryable, isWrite, outcomeIsUnknownAfter, retryAfterMs } from './utilities/attempts.js'
+import { errorStatus, isRetryable, isWrite, outcomeIsUnknownAfter, retryAfterMs, serverAskedToRetryLater } from './utilities/attempts.js'
 
 const TEN_SECONDS = 10000
 const MAX_RETRY_AFTER_MS = 30000
+const MAX_RETRIES_AFTER_A_FAILURE = 2
 const MAX_TOTAL_RETRY_WAIT_MS = 60000
 const SERVER_KEY_RETENTION_MS = 10 * 60 * 1000
 const RETRY_DEADLINE_MS = SERVER_KEY_RETENTION_MS / 2
@@ -159,9 +160,14 @@ function withTheBodyTheFirstAttemptSent (config: any) {
 async function waitBeforeRetry (error: any, maxRetries: number, clock: RetryClock): Promise<boolean> {
     const config = error.config
     const retryCount = config.__retryCount || 0
+    const failureRetryCount = config.__failureRetryCount || 0
+    const afterAFailure = !serverAskedToRetryLater(error)
     const waited = config.__retryWaitMs || 0
     const remaining = MAX_TOTAL_RETRY_WAIT_MS - waited
     if (retryCount >= maxRetries || remaining <= 0) {
+        return false
+    }
+    if (afterAFailure && failureRetryCount >= MAX_RETRIES_AFTER_A_FAILURE) {
         return false
     }
 
@@ -189,6 +195,7 @@ async function waitBeforeRetry (error: any, maxRetries: number, clock: RetryCloc
         return false
     }
     config.__retryCount = retryCount + 1
+    config.__failureRetryCount = failureRetryCount + (afterAFailure ? 1 : 0)
     config.__retryWaitMs = waited + wait
     return true
 }

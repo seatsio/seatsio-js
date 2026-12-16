@@ -156,7 +156,7 @@ test('a write to a closed port is retried and has a known outcome', async () => 
     const error = await client.client.post('/events', {}).catch(e => e)
 
     expect(error.code).toBe('ECONNREFUSED')
-    expect((client._retryClock as FakeClock).sleeps).toHaveLength(5)
+    expect((client._retryClock as FakeClock).sleeps).toHaveLength(2)
     expect(error.outcomeIsUnknown).toBe(false)
     expect(error.idempotencyKey).toMatch(UUID_V4)
 })

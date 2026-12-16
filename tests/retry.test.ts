@@ -99,7 +99,7 @@ test('a write that keeps getting server errors that executed it under its key ha
 
     const error = await http.client().client.post('/', {}).catch(e => e)
 
-    expect(http.requests).toHaveLength(6)
+    expect(http.requests).toHaveLength(3)
     expect(error.status).toBe(500)
     expect(error.outcomeIsUnknown).toBe(true)
     expect(error.idempotencyKey).toBe(http.sentHeader(1, 'Idempotency-Key'))
@@ -148,7 +148,7 @@ test('a read never has an unknown outcome', async () => {
 
     const error = await http.client().client.get('/').catch(e => e)
 
-    expect(http.requests).toHaveLength(6)
+    expect(http.requests).toHaveLength(3)
     expect(error.outcomeIsUnknown).toBeUndefined()
     expect(error.idempotencyKey).toBeUndefined()
 })
@@ -158,7 +158,7 @@ test('waits before retrying a server error with the same backoff as a 429', asyn
 
     await http.client().client.post('/', {}).catch(e => e)
 
-    expect(http.clock.sleeps).toHaveLength(5)
+    expect(http.clock.sleeps).toHaveLength(2)
     let backoff = 400
     for (const sleep of http.clock.sleeps) {
         expect(sleep).toBeGreaterThanOrEqual(backoff / 2)
@@ -275,7 +275,7 @@ test.each(neverSent)('a write that fails with %s is retried and has a known outc
 
     const error = await http.client().client.post('/', {}).catch(e => e)
 
-    expect(http.requests).toHaveLength(6)
+    expect(http.requests).toHaveLength(3)
     expectOneKeyForEveryAttempt(http)
     expect(error.code).toBe(failure.failure)
     expect(error.outcomeIsUnknown).toBe(false)
@@ -297,6 +297,56 @@ test.each(lostResponsesOtherThanTimeouts)('a read that fails with %s is retried'
 
     expect(http.requests).toHaveLength(2)
     expect(http.clock.sleeps).toHaveLength(1)
+})
+
+test.each(lostResponsesOtherThanTimeouts)('a read that keeps failing with %s is retried twice', async (_, failure) => {
+    const http = new FakeHttp(() => failure)
+
+    const error = await http.client().client.get('/').catch(e => e)
+
+    expect(http.requests).toHaveLength(3)
+    expect(error.code).toBe(failure.failure)
+})
+
+test('a read that is never sent is retried twice', async () => {
+    const http = new FakeHttp(() => refused())
+
+    await http.client().client.get('/').catch(e => e)
+
+    expect(http.requests).toHaveLength(3)
+})
+
+test('rate limiting between server errors does not use up the retries for server errors', async () => {
+    const http = new FakeHttp(queue(serverError(), rateLimited(), keyInUse(), serverError(), serverError()))
+
+    await http.client().client.get('/').catch(e => e)
+
+    expect(http.requests).toHaveLength(5)
+})
+
+test('server errors between rate limiting count towards maxRetries', async () => {
+    const http = new FakeHttp(queue(serverError(), serverError(), rateLimited(), rateLimited(), rateLimited(), rateLimited()))
+
+    const error = await http.client().client.get('/').catch(e => e)
+
+    expect(http.requests).toHaveLength(6)
+    expect(error.errors[0].code).toBe('RATE_LIMIT_EXCEEDED')
+})
+
+test('a maxRetries below two also limits the retries for server errors', async () => {
+    const http = new FakeHttp(() => serverError())
+
+    await http.client().setMaxRetries(1).client.get('/').catch(e => e)
+
+    expect(http.requests).toHaveLength(2)
+})
+
+test('a maxRetries above five does not raise the retries for server errors', async () => {
+    const http = new FakeHttp(() => serverError())
+
+    await http.client().setMaxRetries(10).client.get('/').catch(e => e)
+
+    expect(http.requests).toHaveLength(3)
 })
 
 test.each(timeouts)('a read that fails with %s is not retried', async (_, failure) => {
@@ -347,7 +397,7 @@ test('a successful response to a read whose body was cut off is retried', async 
 
     await cutOffResponses(http).client.get('/').catch(e => e)
 
-    expect(http.requests).toHaveLength(6)
+    expect(http.requests).toHaveLength(3)
 })
 
 test('a server error followed by a refused connection keeps the outcome unknown', async () => {

@@ -79,13 +79,17 @@ export function isRetryable (error: any): boolean {
     if (status === undefined) {
         return isRetryableFailure(error) && (write ? neverSent(error) : !clientTimerFired(error))
     }
-    if (status === 429 || isIdempotencyKeyInUse(error.response)) {
+    if (serverAskedToRetryLater(error)) {
         return true
     }
     if (status < 500) {
         return false
     }
     return !write || keyWasHonoured(error.response)
+}
+
+export function serverAskedToRetryLater (error: any): boolean {
+    return errorStatus(error) === 429 || isIdempotencyKeyInUse(error.response)
 }
 
 function clientTimerFired (error: any): boolean {
