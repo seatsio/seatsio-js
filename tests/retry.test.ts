@@ -585,6 +585,18 @@ test('a rate-limited write that ignored the key is retried', async () => {
     expect(http.requests).toHaveLength(2)
 })
 
+test.each([
+    ['a 429', keyStatus(rateLimited(), 'ignored')],
+    ['a key in use', keyStatus(keyInUse(), ' Ignored ')]
+])('a write with an unknown outcome is not retried once %s says the key was ignored', async (_, reply) => {
+    const http = new FakeHttp(queue(executedServerError(), reply, json(200, '{}')))
+
+    const error = await http.client().client.post('/', {}).catch(e => e)
+
+    expect(http.requests).toHaveLength(2)
+    expect(error.outcomeIsUnknown).toBe(true)
+})
+
 test('a server error followed by a client error that ignored the key keeps the outcome unknown', async () => {
     const http = new FakeHttp(queue(executedServerError(), keyStatus(clientError(), 'ignored')))
 

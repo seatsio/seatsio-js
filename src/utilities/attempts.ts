@@ -96,13 +96,21 @@ function clientTimerFired (error: any): boolean {
     return error.code === 'ECONNABORTED' || (error.code === 'ETIMEDOUT' && CLIENT_TIMEOUT_MESSAGE.test(String(error.message)))
 }
 
+export function couldRunAWriteThatMayHaveRunAgain (error: any): boolean {
+    return isWrite(error.config?.method) && error.config.__outcomeIsUnknown === true && keyWasIgnored(error.response)
+}
+
+function keyWasIgnored (response: any): boolean {
+    return keyStatusOf(response) === 'ignored'
+}
+
 function keyWasHonoured (response: any): boolean {
     return keyStatusOf(response) === 'executed'
 }
 
 function keyWasHandled (response: any): boolean {
     const status = keyStatusOf(response)
-    return status !== undefined && status !== '' && status !== 'ignored'
+    return status !== undefined && status !== '' && !keyWasIgnored(response)
 }
 
 function keyStatusOf (response: any): string | undefined {

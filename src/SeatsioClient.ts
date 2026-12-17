@@ -15,7 +15,7 @@ import { Workspaces } from './Workspaces/Workspaces.js'
 import { type RetryClock, systemRetryClock } from './utilities/RetryClock.js'
 import { uuidV4 } from './utilities/uuidV4.js'
 import { IDEMPOTENCY_KEY_HEADER } from './utilities/idempotencyKeyHeader.js'
-import { errorStatus, isRetryable, isWrite, outcomeIsUnknownAfter, retryAfterMs, serverAskedToRetryLater } from './utilities/attempts.js'
+import { couldRunAWriteThatMayHaveRunAgain, errorStatus, isRetryable, isWrite, outcomeIsUnknownAfter, retryAfterMs, serverAskedToRetryLater } from './utilities/attempts.js'
 
 const TEN_SECONDS = 10000
 const MAX_RETRY_AFTER_MS = 30000
@@ -146,7 +146,7 @@ function retryInterceptor (axios: any, clock: () => RetryClock) {
         }
         const config = error.config
         config.__outcomeIsUnknown = outcomeIsUnknownAfter(error, config.__outcomeIsUnknown === true)
-        if (!isRetryable(error) || !await waitBeforeRetry(error, axios.maxRetries, clock())) {
+        if (!isRetryable(error) || couldRunAWriteThatMayHaveRunAgain(error) || !await waitBeforeRetry(error, axios.maxRetries, clock())) {
             throw error
         }
         return axios.request(withTheBodyTheFirstAttemptSent(config))
