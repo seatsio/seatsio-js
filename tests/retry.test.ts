@@ -2,8 +2,6 @@ import axios, { AxiosError, AxiosHeaders } from 'axios'
 import { clientError, clientTimeout, connectionFailure, executedServerError, FakeHttp, type FakeReply, json, keyInUse, keyStatus, queue, rateLimited, refused, reset, serverError } from './support/fakeHttp.js'
 import { UUID_V4 } from './support/uuid.js'
 
-const FIVE_MINUTES = 5 * 60 * 1000
-
 function sentKeys (http: FakeHttp) {
     return http.requests.map((_, i) => http.sentHeader(i + 1, 'Idempotency-Key'))
 }
@@ -349,6 +347,17 @@ test('a maxRetries above five does not raise the retries for server errors', asy
     expect(http.requests).toHaveLength(3)
 })
 
+test.each([
+    ['a 429', rateLimited()],
+    ['a key in use', keyInUse()]
+])('a maxRetries above five is clamped to five for %s', async (_, reply) => {
+    const http = new FakeHttp(() => reply)
+
+    await http.client().setMaxRetries(100).client.post('/', {}).catch(e => e)
+
+    expect(http.requests).toHaveLength(6)
+})
+
 test.each(timeouts)('a read that fails with %s is not retried', async (_, failure) => {
     const http = new FakeHttp(queue(failure, json(200, '{}')))
 
@@ -454,44 +463,6 @@ test('a server error followed by a success resolves', async () => {
     const response = await http.client().client.post('/', {})
 
     expect(response.data).toEqual({ id: 1 })
-})
-
-test('no retry starts more than five minutes after the call started', async () => {
-    const http = new FakeHttp((_, requestNumber) => {
-        http.clock.time += requestNumber === 1 ? FIVE_MINUTES - 1000 : 0
-        return executedServerError()
-    })
-
-    const error = await http.client().client.post('/', {}).catch(e => e)
-
-    expect(http.clock.time).toBeLessThanOrEqual(FIVE_MINUTES)
-    expect(error.status).toBe(500)
-    expect(error.outcomeIsUnknown).toBe(true)
-    expect(http.requests.length).toBeLessThan(6)
-    expect(http.requests.length).toBeGreaterThan(1)
-})
-
-test('a retry whose wait overran the five-minute deadline is not sent', async () => {
-    const http = new FakeHttp(() => executedServerError())
-    http.clock.beforeSleep = () => { http.clock.time += FIVE_MINUTES }
-
-    const error = await http.client().client.post('/', {}).catch(e => e)
-
-    expect(http.requests).toHaveLength(1)
-    expect(error.status).toBe(500)
-    expect(error.outcomeIsUnknown).toBe(true)
-})
-
-test('a call that took more than five minutes is not retried', async () => {
-    const http = new FakeHttp(() => {
-        http.clock.time += FIVE_MINUTES
-        return executedServerError()
-    })
-
-    await http.client().client.post('/', {}).catch(e => e)
-
-    expect(http.requests).toHaveLength(1)
-    expect(http.clock.sleeps).toEqual([])
 })
 
 test.each([

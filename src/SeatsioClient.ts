@@ -19,10 +19,9 @@ import { couldRunAWriteThatMayHaveRunAgain, errorStatus, isRetryable, isWrite, o
 
 const TEN_SECONDS = 10000
 const MAX_RETRY_AFTER_MS = 30000
+const MAX_RETRIES = 5
 const MAX_RETRIES_AFTER_A_FAILURE = 2
 const MAX_TOTAL_RETRY_WAIT_MS = 60000
-const SERVER_KEY_RETENTION_MS = 10 * 60 * 1000
-const RETRY_DEADLINE_MS = SERVER_KEY_RETENTION_MS / 2
 
 export class SeatsioClient {
     accounts: Accounts
@@ -50,7 +49,7 @@ export class SeatsioClient {
 
         this._setupIdempotencyKeyInterceptor()
         this._setupRequestListenerInterceptors()
-        this.setMaxRetries(5)
+        this.setMaxRetries(MAX_RETRIES)
         this.client.interceptors.response.use((response: any) => response, retryInterceptor(this.client, () => this._retryClock))
         this.errInterceptor = this.client.interceptors.response.use((response: any) => response, errorResponseHandler)
 
@@ -92,7 +91,6 @@ export class SeatsioClient {
 
     _setupIdempotencyKeyInterceptor () {
         this.client.interceptors.request.use((config: any) => {
-            config.__callStartedAt ??= this._retryClock.now()
             if (isWrite(config.method)) {
                 config.maxRedirects = 0
                 config.__idempotencyKey ??= uuidV4()
@@ -134,7 +132,7 @@ export class SeatsioClient {
 
     setMaxRetries (maxRetries: number) {
         // @ts-ignore
-        this.client.maxRetries = maxRetries
+        this.client.maxRetries = Math.min(maxRetries, MAX_RETRIES)
         return this
     }
 }
@@ -178,11 +176,6 @@ async function waitBeforeRetry (error: any, maxRetries: number, clock: RetryCloc
         return false
     }
     const wait = Math.min(Math.max(jittered, retryAfter), remaining)
-    const callStartedAt = config.__callStartedAt ?? clock.now()
-    if (clock.now() + wait > callStartedAt + RETRY_DEADLINE_MS) {
-        return false
-    }
-
     const cancellation = cancellationOf(config)
     try {
         await clock.sleep(wait, cancellation.signal)
@@ -190,9 +183,6 @@ async function waitBeforeRetry (error: any, maxRetries: number, clock: RetryCloc
         return false
     } finally {
         cancellation.release()
-    }
-    if (clock.now() > callStartedAt + RETRY_DEADLINE_MS) {
-        return false
     }
     config.__retryCount = retryCount + 1
     config.__failureRetryCount = failureRetryCount + (afterAFailure ? 1 : 0)

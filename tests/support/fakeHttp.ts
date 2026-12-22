@@ -65,12 +65,7 @@ export function queue (...replies: FakeReply[]): FakeServer {
 
 export class FakeClock implements RetryClock {
     sleeps: number[] = []
-    time = 0
     beforeSleep = () => {}
-
-    now () {
-        return this.time
-    }
 
     sleep (ms: number, signal?: AbortSignal): Promise<void> {
         this.beforeSleep()
@@ -78,7 +73,6 @@ export class FakeClock implements RetryClock {
             return Promise.reject(signal.reason)
         }
         this.sleeps.push(ms)
-        this.time += ms
         return Promise.resolve()
     }
 }
