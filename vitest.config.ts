@@ -20,6 +20,7 @@ export default defineConfig({
                 extends: true,
                 test: {
                     name: 'browser',
+                    exclude: [...configDefaults.exclude, '**/*.node.test.ts'],
                     setupFiles: ['./tests/support/browserSetup.ts'],
                     browser: {
                         enabled: true,

@@ -15,6 +15,13 @@ export class TestUtils {
         return { user, workspace, client }
     }
 
+    static async createTestUserClientAndChart (companySettings: object = {}) {
+        const { client, user } = await TestUtils.createTestUserAndClient(companySettings)
+        const chartKey = TestUtils.getChartKey()
+        await TestUtils.createTestChart(chartKey, user.secretKey)
+        return { client, user, chartKey }
+    }
+
     static createTestCompany (companySettings: object = {}) {
         return axios({
             method: 'POST',
